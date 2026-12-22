@@ -485,7 +485,7 @@
         if(age<0||age>7)return;
         const u=Math.min(1,age/5.2);
         poses.push({data,x:(i%2?.34:-.34)*(1-u)+((i%3)-1)*1.15*u,
-          z:1.35-u*8.4,walk:age<5.2?1:0,velocity:1.62,yaw:Math.PI,
+          z:-.55-u*7.6,walk:age<5.2?1:0,velocity:1.62,yaw:Math.PI,
           anomaly:data.isMimic?.95:0,strike:this.ending.taken?.62+.28*Math.sin(age*2.6):data.isMimic?.28:0,hand:'Right',
           status:'exiting',distance:Math.max(0,u*8.4-1.35)});
       });
