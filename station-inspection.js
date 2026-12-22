@@ -11,6 +11,11 @@
   // Every actor has its own arrival time; the pursuer uses the same passage.
   const OPEN_TIME=.85, CLOSE_TIME=1.05, PASSABLE_FRACTION=.53;
   const KNOCK_PERIOD=1.85,MAX_KNOCKS=3;
+  // Stable partition: every real person approaches before every impostor.
+  // Never use visual traits to infer identity; a completely false group is valid.
+  function orderPassengers(people){
+    return [...people.filter(p=>!p.isMimic),...people.filter(p=>p.isMimic)];
+  }
   // A disguise never swaps models or changes the passenger identity. The same
   // rig slowly changes posture, face and limbs as distance decreases.
   function revealStrength(data,distance){
@@ -22,9 +27,11 @@
   }
   function waitingPosition(actor,stationElapsed){
     const t=smooth(clamp((stationElapsed-(actor.waitingFrom||0))/.8,0,1));
-    const targetX=actor.data.isPursuer?0:(actor.index%2===0?-1:1)*(.48+Math.floor(actor.index/2)*.25);
-    return {x:lerp(actor.data.isPursuer?0:(actor.index%2===0?-.13:.13),targetX,t),
-      z:lerp(-.37,actor.data.isPursuer?-.60:-.72-Math.floor(actor.index/2)*.48,t),walk:(1-t)*.48};
+    const civilian=!actor.data.isMimic,side=actor.index%2===0?-1:1,row=Math.floor(actor.index/2);
+    const targetX=actor.data.isPursuer?0:side*(civilian?.60+row*.56:.48+row*.25);
+    const targetZ=civilian?-.54:actor.data.isPursuer?-.60:-.72-row*.48;
+    return {x:lerp(actor.data.isPursuer?0:side*.13,targetX,t),
+      z:lerp(-.37,targetZ,t),walk:(1-t)*.48};
   }
   class Route {
     constructor({maxStops=50,createPassengers=()=>[],createThreat=makePursuer}={}){
@@ -54,7 +61,7 @@
     }
     arrive(){
       this.stop=this.target;this.distance=0;this.speed=0;this.stationElapsed=0;this.doorFraction=0;
-      const people=Array.from(this.createPassengers(this.stop)||[]);
+      const people=orderPassengers(Array.from(this.createPassengers(this.stop)||[]));
       const lanes=[-.43,.66,-.89,.91,0];
       this.actors=people.map((data,i)=>({
         data,startZ:-9.3-i*.95,startX:lanes[i%lanes.length],
@@ -63,9 +70,9 @@
       }));
       const tail=this.createThreat?.(this.stop);
       if(tail){
-        // The follower begins behind the crowd, but difficulty changes its pace.
+        // The follower begins behind the crowd and cannot overtake it, even at stop 50.
         const last=this.actors.at(-1)?.eta||6.5;
-        const gap=1.25- Math.min(1.9,this.stop*.033)+((this.stop*7)%9)*.09;
+        const gap=Math.max(.85,1.25-Math.min(1.9,this.stop*.033)+((this.stop*7)%9)*.09);
         this.actors.push({data:{...tail,isPursuer:true,isMimic:true},startZ:-16.25,startX:.12,
           eta:Math.max(6.7,last+gap),status:'approach',index:people.length,enteredAt:null});
       }
@@ -198,7 +205,7 @@
         const r=random();p.reveal=r<.68?'progressive':r<.85?'subtle':'visible';
       }else p.protest=random()<.15;
     });
-    return crowd;
+    return orderPassengers(crowd);
   }
 
   // An original articulated human, built as anatomically profiled surfaces.

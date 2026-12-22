@@ -2,7 +2,7 @@
 
 Juego indie de terror psicológico en primera persona. El conductor no abandona su asiento: debe alcanzar la estación 50 y rescatar personas sin permitir que las amenazas entren al tren.
 
-## Prototipo actual — Pasajeros reales y amenazas v0.6
+## Prototipo actual — Pasajeros reales y amenazas v0.6.1
 
 1. Pulsa **Siguiente parada**. El tren viaja automáticamente y frena exactamente en el andén.
 2. Las puertas se abren automáticamente al llegar. Entre tres y cinco personas se acercan de frente por el vestíbulo, con una figura que parte desde la oscuridad del fondo.
@@ -15,7 +15,7 @@ La cabina conserva dos monitores 3D independientes con botones para ampliarlos: 
 
 Los pasajeros utilizan los seis modelos GLB del laboratorio independiente: mallas anatómicas MakeHuman y vestuario CC0, texturas, expresiones faciales y 52 huesos por identidad. Se conserva la misma identidad al abordar y al pasar al CCTV interior. Las animaciones del juego ajustan la velocidad de marcha al desplazamiento, mantienen posturas de espera y sentado y deforman cuello, tronco, brazos, marcha y expresión de manera progresiva. Algunas personas inocentes presentan leves irregularidades y la térmica sigue siendo una pista ambigua.
 
-En determinadas estaciones puede llegar un grupo íntegramente de impostores; también pueden llegar grupos mixtos o civiles normales. Las variantes progresivas ocultan las anomalías a más de 7,3 metros y alcanzan su intensidad máxima cerca de la puerta; otras se mantienen sutiles o resultan visibles desde el inicio. Después de un cierre, hasta dos personas bloqueadas pueden acercarse a las hojas y golpearlas: hasta tres golpes por impostor o un golpe de protesta de un civil. No fuerzan la apertura, no bloquean la partida y no provocan cortes de cámara ni sustos repentinos.
+En determinadas estaciones puede llegar un grupo íntegramente de impostores; también pueden llegar grupos mixtos o civiles normales. En los grupos mixtos, toda persona real se aproxima y alcanza la entrada antes que los impostores: incluso al final de la ruta, ningún monstruo adelanta a un humano que todavía se acerca. Los civiles que quedan fuera esperan a un lado de la entrada. Las variantes progresivas ocultan las anomalías a más de 7,3 metros y alcanzan su intensidad máxima cerca de la puerta; otras se mantienen sutiles o resultan visibles desde el inicio. Después de un cierre, hasta dos personas bloqueadas pueden acercarse a las hojas y golpearlas: hasta tres golpes por impostor o un golpe de protesta de un civil. No fuerzan la apertura, no bloquean la partida y no provocan cortes de cámara ni sustos repentinos.
 
 Se conservan cuatro vagones con seis plazas cada uno. Cuando las plazas se agotan, las personas esperan fuera, pero una amenaza aún puede entrar de pie. Las consecuencias de una infiltración se manifiestan gradualmente en el recuento y el resultado final, sin ataques visibles. El balance de capacidad y el ritmo de la ruta completa son provisionales.
 
@@ -68,6 +68,7 @@ node tests/route-smoke.cjs
 node tests/interior-smoke.cjs "$(pwd)/laboratorio-humanos/vendor/three.min.js"
 node tests/humanoid-smoke.cjs "$(pwd)/laboratorio-humanos/vendor/three.min.js"
 node tests/threat-smoke.cjs
+node tests/crowd-order-smoke.cjs
 node tests/glb-integration.cjs
 ```
 
