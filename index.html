@@ -772,6 +772,25 @@
       if(tier===3){logMsg('Las luces parpadean. Ya no se esconden de ti.',true);doorRig.impulse(.55);sound.loss();}
     }
     lastThreatTier=Math.max(lastThreatTier,tier);
+    if(state.doorOnly){
+      const carriers=state.wagons.reduce((n,w)=>n+w.passengers.filter(p=>p.carrier).length,0);
+      if(carriers===1&&!state.carrierHint){state.carrierHint=true;
+        logMsg('Mara, por radio: «Hay dos sangres que juntas los matan. No dejes a nadie con pulso raro.»',true);}
+      if(carriers===2&&!state.cureAt){state.cureAt=route.stop+3;
+        logMsg('Las dos sangres van a bordo. Algo en el tren empieza a oler a hospital.',true);doorRig.impulse(.35);}
+      if(state.cureAt&&route.stop>=state.cureAt&&!state.cured){
+        state.cured=true;let dead=0;
+        for(const w of state.wagons){dead+=w.passengers.filter(p=>p.isMimic).length;
+          w.passengers=w.passengers.filter(p=>!p.isMimic);w.hasMonster=false;}
+        if(dead)logMsg('El virus despertó. '+dead+' infiltrado(s) se deshicieron en silencio.',true);
+        else logMsg('El virus despertó. El tren respira distinto.',true);
+        doorRig.impulse(.5);lastThreatTier=0;
+      }
+      if(route.left>=8&&!state.repWarned){state.repWarned=true;
+        logMsg('Mara, por radio: «Dicen que tu tren no espera. La gente lo sabe.»',true);}
+      if(route.left>=15&&!state.repFeared){state.repFeared=true;
+        logMsg('En el andén dudan antes de acercarse. Te tienen miedo a ti.',true);doorRig.impulse(.3);}
+    }
     const victims=ParadaInspection.advanceInfiltration(state.wagons,{
       allowCrossCar:state.doorOnly,protect:()=>route.story?.protect()
     });
@@ -1401,6 +1420,16 @@
       // The passengers leave one by one behind the ending text;
       // infiltrators reveal themselves as they step onto the platform.
       const taken=hiddenMonsters>=6;
+      const carriersAlive=state.wagons.reduce((n,w)=>n+w.passengers.filter(p=>p.carrier).length,0);
+      if(!taken&&carriersAlive===2){
+        endingTitle='La cura';
+        ui('ending').hidden=false;
+        ui('ending').innerHTML='<b>La cura</b>Los dos llegaron. Sin conocerse, cada uno llevaba media respuesta en la sangre. Al unirlas, el refugio tiene por fin una forma de matar lo que se esconde entre la gente. Tú los trajiste sin saberlo… o sabiéndolo.';
+      }else if(!taken&&route.left>=15){
+        endingTitle='El conductor que no esperó';
+        ui('ending').hidden=false;
+        ui('ending').innerHTML='<b>El conductor que no esperó</b>Llegaste limpio y a tiempo. Nadie aplaudió. Vera cuenta las sillas vacías, una por una, y se sienta en la última. En ningún lugar dice que perdiste. En todos los lugares se nota.';
+      }
       if(taken){
         endingTitle='El tren de ellos';
         ui('ending').hidden=false;

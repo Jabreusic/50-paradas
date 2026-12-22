@@ -173,6 +173,15 @@
       }
       this.sightings.sort((a,b)=>a-b);
       this.ending=null;
+      // Two passengers, in random stations, carry the two halves of a cure.
+      const carrierStops=this.manifest.filter(s=>s.people.some(p=>!p.isMimic)&&s.stop>=3&&s.stop<=46);
+      this.carrierStops=[];
+      for(let n=0;n<2&&carrierStops.length;n++){
+        const pick=carrierStops.splice(Math.floor(this.random()*carrierStops.length),1)[0];
+        const person=pick.people.find(p=>!p.isMimic);
+        person.carrier=true;person.uvSignal=.55;
+        this.carrierStops.push(pick.stop);
+      }
       this.watcher={...makePursuer(7),id:'quieto',modelIndex:2,uvSignal:1};
       this.chase=null;this.attack=null;
       this.reports=[];this.rescued=0;this.infiltrated=0;this.lastReport=null;
@@ -287,8 +296,11 @@
       const infiltrators=this.actors.reduce((n,a)=>n+(a.data.isMimic?a.crossings||0:0),0);
       const expelled=this.actors.filter(a=>a.exitAt!=null);
       const returned=expelled.filter(boarded).length;
+      const carriers=humans.filter(a=>a.data.carrier);
       const report={stop:this.stop,rescued,abandoned,skipped,boarded:rescued+infiltrators,
-        infiltrators,expelled:expelled.length,returned};
+        infiltrators,expelled:expelled.length,returned,
+        carrierBoarded:carriers.filter(boarded).length,
+        carrierLost:carriers.filter(a=>!boarded(a)).length};
       this.reports.push(report);this.lastReport=report;this.rescued+=rescued;this.left+=abandoned;this.infiltrated+=infiltrators;
       this.events.push({type:'stationReport',report});return report;
     }
