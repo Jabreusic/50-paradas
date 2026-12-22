@@ -124,27 +124,35 @@ test('Normal game stays still until next-stop button, no manual driving',()=>{
  game.key('w');game.frames(120);game.key('w','keyup');assert.equal(game.snap().phase,'ready');assert.equal(game.snap().speed,0);
  game.click('routeNext');game.frames(180);assert.equal(game.snap().phase,'travel');assert.ok(game.snap().speed>0);assert.equal(game.snap().doors,false);
 });
-test('Automatic trip stops precisely and candidate walks on the central axis',()=>{
- game.frames(450);let q=game.snap();assert.equal(q.stop,1);assert.equal(q.speed,0);assert.equal(q.phase,'approach');assert.equal(q.waitingCandidate[0],0);
- const z=q.waitingCandidate[2];game.frames(60);assert.ok(game.snap().waitingCandidate[2]>z);assert.equal(game.snap().waitingCandidate[0],0);
- game.frames(360);q=game.snap();assert.equal(q.phase,'inspect');assert.equal(q.waitingCandidate[2],-2.15);assert.equal(q.doors,false);
+test('Arrival opens door and reveals multiple actors in the same frontal hall',()=>{
+ game.frames(450);let q=game.snap();assert.equal(q.stop,1);assert.equal(q.speed,0);assert.equal(q.phase,'open');
+ assert.ok(q.actors.length>=4);assert.ok(q.actors.at(-1).position[2]<q.actors[0].position[2]);
+ assert.ok(q.doorFraction>.99);assert.equal(q.doorFraction,q.monitoringDoor);
+ const z=q.actors[0].position[2];game.frames(60);assert.ok(game.snap().actors[0].position[2]>z);
 });
-test('No automatic boarding; admission authorizes one person and locks departure',()=>{
- game.frames(300);assert.equal(game.snap().phase,'inspect');assert.equal(game.snap().passengerCounts.reduce((a,b)=>a+b,0),0);
- game.click('routeAccept');game.frames(60);assert.equal(game.snap().phase,'board');assert.equal(game.snap().doors,true);
- game.click('routeNext');game.key('x');game.frames(120);assert.equal(game.snap().accepted,1);
- assert.equal(game.snap().passengerCounts.reduce((a,b)=>a+b,0),1);
- assert.equal(game.snap().passengerCounts.length,4);
- game.frames(420);assert.equal(game.snap().phase,'inspect');
+test('Normal game boards people automatically before manual close',()=>{
+ game.frames(174);const q=game.snap();assert.equal(q.phase,'open');assert.ok(q.accepted>=1&&q.accepted<=2);
+ assert.equal(q.passengerCounts.reduce((a,b)=>a+b,0),q.accepted);
+ const boarded=q.accepted;game.click('routeClose');game.frames(1);assert.equal(game.snap().phase,'closing');
+ game.click('routeNext');game.key('x');game.frames(100);assert.equal(game.snap().phase,'sealed');assert.equal(game.snap().doorFraction,0);
+ assert.equal(game.snap().monitoringDoor,0);assert.equal(game.snap().passengerCounts.length,4);assert.equal(game.snap().target,1);
+ game.frames(850);assert.ok(game.snap().accepted>=boarded);assert.ok(game.snap().actors.some(a=>a.id.endsWith('-tail')));
+ const before=game.snap().accepted;game.frames(120);assert.equal(game.snap().accepted,before);
 });
-test('Rejection does not raise occupancy or open boarding door',()=>{
- game.click('routeReject');game.frames(180);assert.equal(game.snap().rejected,1);assert.equal(game.snap().doors,false);
- assert.equal(game.snap().passengerCounts.reduce((a,b)=>a+b,0),1);
-});
-test('Advance skips the remaining queue, and camera focus remains manual',()=>{
- const old=game.snap().pending;game.key('n');game.frames(1);assert.equal(game.snap().phase,'travel');assert.equal(game.snap().target,2);
- assert.equal(game.snap().left,old);
+test('Only manually advancing after closure starts next stop; camera focus remains manual',()=>{
+ game.key('n');game.frames(1);assert.equal(game.snap().phase,'travel');assert.equal(game.snap().target,2);
  game.key('d');game.frames(1);assert.equal(game.snap().doorView,true);assert.equal(renderArgs[0].sceneName,'Door inspection set');
  game.key('v');game.frames(1);assert.equal(game.snap().doorView,false);assert.equal(renderArgs[0].sceneName,'');
+});
+test('Waiting too long lets the entire group and the pursuer enter',()=>{
+ const late=harness('?debug=route');late.click('startBtn');late.click('routeNext');late.key('d');late.frames(2100);
+ const q=late.snap();assert.equal(q.phase,'open');assert.ok(q.accepted>=4);assert.equal(q.pending,0);
+ assert.equal(q.passengerCounts.reduce((a,b)=>a+b,0),q.accepted);late.click('routeClose');late.frames(90);assert.equal(late.snap().phase,'sealed');
+});
+test('Distant fixtures vary while nearest light remains stable; optional steady mode',()=>{
+ const light=harness('?lab=interior');light.key('d');light.frames(1);let a=light.snap().doorLightLevels;light.frames(100);let b=light.snap().doorLightLevels;
+ assert.equal(a[0],b[0]);assert.ok(a.slice(1).some((v,i)=>Math.abs(v-b[i+1])>.02));assert.ok(b.every(n=>n>0));
+ light.click('viewLights');light.frames(1);let steady=light.snap().doorLightLevels;light.frames(150);
+ assert.equal(light.snap().flicker,false);assert.equal(light.snap().doorLightLevels.join(','),steady.join(','));
 });
 console.log(count+' checks passed with real Three.js geometry; WebGL pixels and device FPS were not tested.');

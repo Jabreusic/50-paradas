@@ -7,96 +7,137 @@
   const PASSENGER_STOP_Z=-2.15;
   const PASSENGER_ENTRY_Z=-13.1;
 
+  // The station stays live until the driver closes the physical door.
+  // Every actor has its own arrival time; the pursuer uses the same passage.
+  const OPEN_TIME=.85, CLOSE_TIME=1.05, PASSABLE_FRACTION=.53;
   class Route {
-    constructor({maxStops=50,createPassengers=()=>[]}={}){
-      this.maxStops=maxStops;this.createPassengers=createPassengers;
+    constructor({maxStops=50,createPassengers=()=>[],createThreat=makePursuer}={}){
+      this.maxStops=maxStops;this.createPassengers=createPassengers;this.createThreat=createThreat;
       this.stop=0;this.target=0;this.phase='ready';this.elapsed=0;this.duration=0;
-      this.distance=0;this.speed=0;this.totalDistance=0;this.current=null;this.queue=[];
-      this.accepted=0;this.rejected=0;this.left=0;this.events=[];
+      this.distance=0;this.speed=0;this.totalDistance=0;this.stationElapsed=0;
+      this.doorFraction=0;this.closingFrom=0;this.actors=[];
+      this.accepted=0;this.left=0;this.events=[];
     }
-    get atStation(){return !['ready','travel','finished'].includes(this.phase);}
-    get pending(){return this.queue.length+(this.current?1:0);}
-    get canDecide(){return this.phase==='inspect'&&!!this.current;}
-    get canDepart(){return ['ready','approach','inspect','clear'].includes(this.phase);}
-    get doorOpen(){return this.phase==='board';}
+    get atStation(){return ['opening','open','closing','sealed'].includes(this.phase);}
+    get pending(){return this.actors.filter(a=>a.status==='approach'||a.status==='waiting').length;}
+    get canClose(){return this.phase==='opening'||this.phase==='open';}
+    get canDepart(){return this.phase==='ready'||this.phase==='sealed';}
+    get doorOpen(){return this.doorFraction>.015;}
     begin(phase,duration=0){this.phase=phase;this.elapsed=0;this.duration=duration;}
     next(){
       if(!this.canDepart)return false;
-      const left=this.pending;this.left+=left;this.current=null;this.queue=[];
+      const left=this.actors.filter(a=>(a.status==='approach'||a.status==='waiting')&&!a.data.isMimic).length;
+      this.left+=left;this.actors=[];this.doorFraction=0;
       if(this.stop>=this.maxStops){
         this.distance=0;this.speed=0;this.begin('finished');this.events.push({type:'finished',left});return true;
       }
-      this.target=this.stop+1;
-      this.totalDistance=138+(this.target*17)%58;
+      this.target=this.stop+1;this.totalDistance=138+(this.target*17)%58;
       this.distance=this.totalDistance;this.speed=0;
       this.begin('travel',8.8+(this.target%3)*.65);
-      this.events.push({type:'departed',target:this.target,left});
-      return true;
+      this.events.push({type:'departed',target:this.target,left});return true;
     }
-    nextCandidate(){
-      this.current=this.queue.shift()||null;
-      this.begin(this.current?'approach':'clear',this.current?6.1:0);
-      if(this.current)this.events.push({type:'approach',candidate:this.current});
+    arrive(){
+      this.stop=this.target;this.distance=0;this.speed=0;this.stationElapsed=0;this.doorFraction=0;
+      const people=Array.from(this.createPassengers(this.stop)||[]);
+      const lanes=[-.43,.66,-.89,.91,0];
+      this.actors=people.map((data,i)=>({
+        data,startZ:-9.3-i*.95,startX:lanes[i%lanes.length],
+        eta:4.6+i*1.18+((this.stop*13+i*7)%11)*.043,
+        status:'approach',index:i,enteredAt:null
+      }));
+      const tail=this.createThreat?.(this.stop);
+      if(tail){
+        // The follower begins behind the crowd, but difficulty changes its pace.
+        const last=this.actors.at(-1)?.eta||6.5;
+        const gap=1.25- Math.min(1.9,this.stop*.033)+((this.stop*7)%9)*.09;
+        this.actors.push({data:{...tail,isPursuer:true,isMimic:true},startZ:-16.25,startX:.12,
+          eta:Math.max(6.7,last+gap),status:'approach',index:people.length,enteredAt:null});
+      }
+      this.events.push({type:'arrived',stop:this.stop,total:people.length});this.begin('opening',OPEN_TIME);
     }
-    accept(hasSpace=true){
-      if(!this.canDecide||!hasSpace)return false;
-      this.begin('board',2.9);return true;
+    close(){
+      if(!this.canClose)return false;
+      this.closingFrom=this.doorFraction;
+      this.begin('closing',Math.max(.30,CLOSE_TIME*this.closingFrom));
+      this.events.push({type:'closing'});return true;
     }
-    reject(){
-      if(!this.canDecide)return false;
-      this.begin('reject',2.7);return true;
-    }
-    tick(dt){
+    tick(dt,freeSeats=Infinity){
       if(!Number.isFinite(dt)||dt<0)return [];
-      let remaining=dt,guard=0;
-      while(remaining>1e-8 && this.duration>0&&guard++<32){
-        const step=Math.min(remaining,this.duration-this.elapsed);
-        this.elapsed+=step;remaining-=step;
+      let remaining=dt;
+      let seats=Number.isFinite(freeSeats)?Math.max(0,Math.floor(freeSeats)):Infinity;
+      while(remaining>1e-8){
+        const step=Math.min(remaining,.05,this.phase==='travel'?Math.max(1e-8,this.duration-this.elapsed):.05);
+        remaining-=step;
         if(this.phase==='travel'){
+          this.elapsed+=step;
           const t=clamp(this.elapsed/this.duration,0,1);
           this.distance=this.totalDistance*(1-smooth(t));
           this.speed=(this.totalDistance/this.duration)*6*t*(1-t);
+          if(t>=.9999999)this.arrive();
+          continue;
         }
-        if(this.elapsed+1e-8<this.duration)break;
-        switch(this.phase){
-          case 'travel':
-            this.stop=this.target;this.distance=0;this.speed=0;
-            this.queue=Array.from(this.createPassengers(this.stop)||[]);
-            this.events.push({type:'arrived',stop:this.stop,total:this.queue.length});
-            this.nextCandidate();break;
-          case 'approach':this.begin('inspect');this.events.push({type:'inspection'});break;
-          case 'board':
-            this.accepted++;
-            this.events.push({type:'accepted',candidate:this.current});
-            this.current=null;this.begin('closing',.85);break;
-          case 'reject':
-            this.rejected++;
-            this.events.push({type:'rejected',candidate:this.current});
-            this.current=null;this.nextCandidate();break;
-          case 'closing':this.nextCandidate();break;
-          default: remaining=0;break;
+        if(!this.atStation)break;
+        this.stationElapsed+=step;this.elapsed+=step;
+        if(this.phase==='opening'){
+          this.doorFraction=smooth(clamp(this.elapsed/OPEN_TIME,0,1));
+          if(this.elapsed+1e-8>=OPEN_TIME){this.doorFraction=1;this.begin('open');}
+        }else if(this.phase==='closing'){
+          this.doorFraction=this.closingFrom*(1-smooth(clamp(this.elapsed/this.duration,0,1)));
+          if(this.elapsed+1e-8>=this.duration){
+            this.doorFraction=0;this.begin('sealed');this.events.push({type:'sealed'});
+          }
+        }
+        // Crossing is evaluated at the visible gate, with a real closing delay.
+        // The pursuer can stand in the vestibule even when every seat is occupied.
+        for(const actor of this.actors){
+          if(actor.status==='entering'&&this.stationElapsed-actor.enteredAt>=1.35){actor.status='aboard';continue;}
+          if(actor.status!=='approach'||this.stationElapsed+1e-8<actor.eta)continue;
+          if(this.doorFraction>=PASSABLE_FRACTION&&(seats>0||actor.data.isPursuer)){
+            actor.status='entering';actor.enteredAt=this.stationElapsed;this.accepted++;
+            if(seats>0)seats--;
+            this.events.push({type:'accepted',candidate:actor.data});
+          }else{
+            actor.status='waiting';actor.waitingFrom=this.stationElapsed;
+          }
         }
       }
       return this.events.splice(0);
     }
-    pose(){
-      const t=this.duration?clamp(this.elapsed/this.duration,0,1):0;
-      if(this.phase==='approach')return {x:0,z:lerp(PASSENGER_ENTRY_Z,PASSENGER_STOP_Z,t),walk:smooth(clamp(t/.07,0,1))*smooth(clamp((1-t)/.085,0,1)),yaw:0};
-      if(this.phase==='inspect')return {x:0,z:PASSENGER_STOP_Z,walk:0,yaw:0};
-      if(this.phase==='board'){
-        // Pause as door opens; then pass camera gently to the side. No cut to a face.
-        const p=clamp((t-.17)/.83,0,1);
-        return {x:.92*smooth(clamp(p*1.65,0,1)),z:lerp(PASSENGER_STOP_Z,1.35,p),walk:p>0?1:0,yaw:Math.PI/7*smooth(p)};
-      }
-      if(this.phase==='reject')return {x:lerp(0,-4.5,smooth(t)),z:lerp(PASSENGER_STOP_Z,-6.0,t),walk:1,yaw:-2.28};
-      return null;
+    visualActors(){
+      if(!this.atStation)return [];
+      return this.actors.filter(a=>a.status!=='aboard').map(a=>{
+        let x,z,walk=0,yaw=0;
+        if(a.status==='approach'){
+          const t=clamp(this.stationElapsed/a.eta,0,1);
+          x=lerp(a.startX,a.data.isPursuer?0:(a.index%2===0?-.13:.13),smooth(t));
+          z=lerp(a.startZ,-.37,t);
+          walk=.96;
+        }else if(a.status==='entering'){
+          const t=clamp((this.stationElapsed-a.enteredAt)/1.35,0,1);
+          x=lerp(a.index%2===0?-.13:.13,1.30,smooth(t));
+          z=lerp(-.37,1.65,t);walk=1;yaw=.65*smooth(t);
+        }else{
+          const t=smooth(clamp((this.stationElapsed-(a.waitingFrom||0))/.8,0,1));
+          const targetX=a.data.isPursuer?0:(a.index%2===0?-1:1)*(.48+Math.floor(a.index/2)*.25);
+          x=lerp(a.data.isPursuer?0:(a.index%2===0?-.13:.13),targetX,t);
+          z=lerp(-.37,a.data.isPursuer?-.60:-.72-Math.floor(a.index/2)*.48,t);
+          walk=(1-t)*.48;
+        }
+        return {data:a.data,x,z,walk,yaw,status:a.status};
+      });
     }
+  }
+  function makePursuer(stop){
+    return {id:stop+'-tail',role:'civilian',isPursuer:true,isMimic:true,
+      gait:['stiffArms','longArms','headTilt','reverseKnee'][stop%4],
+      height:1.14+(stop%4)*.045,heat:.40+(stop%5)*.078,
+      coat:0x313b38,skin:0x77766b,hair:0x292b29,hairStyle:1,trousers:0x313638};
   }
 
   const roleColors={civilian:[0x55676a,0x5b5146,0x424e58,0x75665b,0x626750],electrician:[0x555e6c,0x6d674a],technician:[0x506352,0x585c59],worker:[0x735946,0x646d68]};
   const choose=(arr,r)=>arr[Math.floor(r()*arr.length)];
   function createPassengers(stop,random=Math.random){
-    const n=2+Math.floor(random()*3);
+    const n=3+Math.floor(random()*3);
     return Array.from({length:n},(_,i)=>{
       const role=choose(['civilian','civilian','civilian','electrician','technician','worker'],random);
       const isMimic=random()<Math.min(.36,.08+stop*.0048);
@@ -201,100 +242,185 @@
   }
 
   function buildCamera(THREE,aspect){
-    const scene=new THREE.Scene();scene.name='Door inspection set';scene.background=new THREE.Color(0x111b1e);
-    scene.fog=new THREE.FogExp2(0x111b1e,.035);
-    const camera=new THREE.PerspectiveCamera(60,aspect,.07,43);
-    camera.position.set(0,1.43,1.22);camera.lookAt(0,1.00,-6.4);
+    const scene=new THREE.Scene();scene.name='Door inspection set';scene.background=new THREE.Color(0x101517);
+    scene.fog=new THREE.FogExp2(0x101517,.043);
+    const camera=new THREE.PerspectiveCamera(63,aspect,.07,43);
+    camera.position.set(0,1.43,1.22);camera.lookAt(0,1.04,-6.0);
+    let seed=87129;
+    const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+    // Original procedural material maps. No downloads or borrowed game art.
+    function wornTexture(kind,base,repeatX,repeatY){
+      const cn=document.createElement('canvas');cn.width=cn.height=256;const c=cn.getContext('2d');
+      c.fillStyle=base;c.fillRect(0,0,256,256);
+      for(let i=0;i<6200;i++){
+        const x=rnd()*256,y=rnd()*256,w=1+rnd()*4,h=1+rnd()*3;
+        c.fillStyle=rnd()>.52?'rgba(211,206,181,.065)':'rgba(14,21,20,.11)';
+        c.fillRect(x,y,w,h);
+      }
+      for(let i=0;i<40;i++){
+        const x=rnd()*256,y=rnd()*256,w=8+rnd()*46,h=18+rnd()*65;
+        c.fillStyle=kind==='floor'?'rgba(12,20,18,.10)':'rgba(38,47,39,.13)';
+        c.beginPath();c.ellipse(x,y,w*.5,h*.5,rnd()*.8,0,Math.PI*2);c.fill();
+      }
+      c.lineWidth=1;
+      if(kind==='floor'||kind==='wall'){
+        const step=kind==='floor'?64:128;
+        for(let i=0;i<256;i+=step){
+          c.strokeStyle='rgba(9,15,16,.40)';c.beginPath();c.moveTo(i,0);c.lineTo(i,256);c.moveTo(0,i);c.lineTo(256,i);c.stroke();
+          c.strokeStyle='rgba(170,177,152,.14)';c.beginPath();c.moveTo(i+2,0);c.lineTo(i+2,256);c.moveTo(0,i+2);c.lineTo(256,i+2);c.stroke();
+        }
+      }
+      for(let i=0;i<13;i++){
+        let x=rnd()*256,y=rnd()*256;c.strokeStyle='rgba(15,19,17,.26)';c.beginPath();c.moveTo(x,y);
+        for(let j=0;j<5;j++){x+=(rnd()-.5)*24;y+=3+rnd()*14;c.lineTo(x,y);}c.stroke();
+      }
+      if(kind==='wall'||kind==='concrete'){
+        for(let i=0;i<35;i++){c.fillStyle='rgba(29,34,29,.115)';c.fillRect(rnd()*256,rnd()*220,1+rnd()*6,15+rnd()*62);}
+        c.fillStyle='rgba(29,36,31,.20)';c.fillRect(0,240,256,16);
+      }
+      const tex=new THREE.CanvasTexture(cn);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(repeatX,repeatY);
+      tex.encoding=THREE.sRGBEncoding;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.magFilter=THREE.LinearFilter;return tex;
+    }
+    const floorTex=wornTexture('floor','#444c48',5,6),wallTex=wornTexture('wall','#737970',5,2),
+      concreteTex=wornTexture('concrete','#565d55',2,2),trimTex=wornTexture('concrete','#4a5551',2,1);
     const mats={
-      concrete:new THREE.MeshStandardMaterial({color:0x555d58,roughness:.97}),
-      wall:new THREE.MeshStandardMaterial({color:0x77807a,roughness:.92}),
-      tile:new THREE.MeshStandardMaterial({color:0x363f3d,roughness:.9}),
-      metal:new THREE.MeshStandardMaterial({color:0x344546,roughness:.64,metalness:.42}),
-      edge:new THREE.MeshStandardMaterial({color:0xa39771,roughness:.86}),
-      dark:new THREE.MeshStandardMaterial({color:0x192123,roughness:.88}),
-      lamp:new THREE.MeshBasicMaterial({color:0xcadbc8}),
-      pane:new THREE.MeshStandardMaterial({color:0x80a69a,roughness:.2,transparent:true,opacity:.065,depthWrite:false}),
+      concrete:new THREE.MeshStandardMaterial({color:0xa5a9a0,map:concreteTex,roughness:.94}),
+      wall:new THREE.MeshStandardMaterial({color:0xa4aaa0,map:wallTex,roughness:.96}),
+      tile:new THREE.MeshStandardMaterial({color:0xa4aaa6,map:floorTex,roughness:.64,metalness:.07}),
+      metal:new THREE.MeshStandardMaterial({color:0x384541,map:trimTex,roughness:.64,metalness:.30}),
+      edge:new THREE.MeshStandardMaterial({color:0x8f805b,roughness:.89}),
+      dark:new THREE.MeshStandardMaterial({color:0x1b2322,roughness:.88}),
+      rust:new THREE.MeshStandardMaterial({color:0x6d4d3a,roughness:.97}),
+      lamp:new THREE.MeshBasicMaterial({color:0xc0d3b7}),
+      pane:new THREE.MeshStandardMaterial({color:0x81a08f,roughness:.25,transparent:true,opacity:.075,depthWrite:false}),
+      puddle:new THREE.MeshStandardMaterial({color:0x242e2b,metalness:.25,roughness:.16,transparent:true,opacity:.62,depthWrite:false}),
+      trash:new THREE.MeshStandardMaterial({color:0x7a7865,roughness:.98}),
     };
     function box(parent,name,w,h,d,x,y,z,mat){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.name=name;m.position.set(x,y,z);parent.add(m);return m;}
-    function lighting(parent,col,intensity,distance,x,y,z){const l=new THREE.PointLight(col,intensity,distance,1.5);l.position.set(x,y,z);parent.add(l);return l;}
+    function tube(parent,name,r,length,x,y,z,axis,mat){
+      const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,length,8),mat);m.name=name;m.position.set(x,y,z);
+      if(axis==='x')m.rotation.z=Math.PI/2;if(axis==='z')m.rotation.x=Math.PI/2;parent.add(m);return m;
+    }
+    function lighting(parent,col,intensity,distance,x,y,z){const l=new THREE.PointLight(col,intensity,distance,1.55);l.position.set(x,y,z);parent.add(l);return l;}
+    function disc(parent,name,x,z,rx,rz,material){
+      const m=new THREE.Mesh(new THREE.CircleGeometry(1,17),material);m.name=name;m.rotation.x=-Math.PI/2;m.position.set(x,.008,z);m.scale.set(rx,rz,1);parent.add(m);return m;
+    }
     const portal=new THREE.Group();portal.name='Station inspection hall';scene.add(portal);
-    box(portal,'Open station floor',12,.12,15,0,-.06,-7.55,mats.tile);
-    box(portal,'Station ceiling',12,.16,15,0,3.9,-7.5,mats.concrete);
+    box(portal,'Dirty tiled station floor',12,.12,17.2,0,-.06,-8.6,mats.tile);
+    box(portal,'Stained ceiling',12,.16,17.2,0,3.9,-8.6,mats.concrete);
     for(const s of [-1,1]){
-      box(portal,'Side wall',.2,3.8,15,s*6,1.9,-7.5,mats.wall);
-      box(portal,'Side base',.23,.4,15,s*5.95,.2,-7.5,mats.concrete);
+      box(portal,'Grimy tiled side wall',.2,3.8,17.2,s*6,1.9,-8.6,mats.wall);
+      box(portal,'Dark damp side skirting',.23,.49,17.1,s*5.95,.245,-8.6,mats.concrete);
       for(const z of [-3.5,-8.2,-12.5]){
-        box(portal,'Structural column',.46,3.8,.65,s*4.55,1.9,z,mats.concrete);
-        box(portal,'Column foot',.54,.2,.76,s*4.55,.1,z,mats.metal);
+        box(portal,'Stained structural column',.48,3.8,.65,s*4.55,1.9,z,mats.concrete);
+        box(portal,'Column damp foot',.58,.23,.78,s*4.55,.115,z,mats.metal);
+        box(portal,'Column faded marking',.49,.18,.66,s*4.55,1.2,z,mats.edge);
       }
-      // Benches tucked out of the approaching lane, facing the open station.
-      box(portal,'Waiting bench',.56,.12,2.4,s*3.75,.47,-5.6,mats.metal);
-      box(portal,'Bench support',.32,.4,.30,s*3.75,.23,-6.45,mats.concrete);
-      box(portal,'Bench support',.32,.4,.30,s*3.75,.23,-4.75,mats.concrete);
-      box(portal,'Guidance strip',.07,.012,11.5,s*1.05,.011,-7.1,mats.edge);
-      box(portal,'Rear wall side',4.15,3.7,.3,s*3.9,1.85,-14.90,mats.wall);
+      box(portal,'Worn waiting bench',.58,.13,2.4,s*3.75,.47,-5.6,mats.metal);
+      box(portal,'Bench rust support',.32,.4,.30,s*3.75,.23,-6.45,mats.rust);
+      box(portal,'Bench rust support',.32,.4,.30,s*3.75,.23,-4.75,mats.rust);
+      // Worn yellow line breaks irregularly instead of forming a pristine runway.
+      for(let i=0;i<8;i++)box(portal,'Worn guidance strip',.075,.012,1.34,s*1.05,.012,-1.5-i*1.55,mats.edge);
+      box(portal,'Rear wall side',4.15,3.7,.3,s*3.9,1.85,-15.55,mats.wall);
+      tube(portal,'Ceiling utility pipe',.075,16.7,s*3.95,3.58,-8.5,'z',mats.rust);
+      tube(portal,'Ceiling conduit',.035,16.7,s*3.78,3.45,-8.5,'z',mats.metal);
+      for(const z of [-2.5,-6.6,-11.2,-14.4])tube(portal,'Pipe suspension',.023,.30,s*3.95,3.71,z,'y',mats.metal);
+      box(portal,'Weathered equipment cabinet',.38,.90,.60,s*5.72,.48,-9.4,mats.metal);
+      for(let i=0;i<6;i++){
+        const x=s*(2.0+rnd()*3.3),z=-1.8-rnd()*12.7;
+        disc(portal,'Damp floor patch',x,z,.17+rnd()*.65,.23+rnd()*.65,mats.puddle);
+      }
+      for(let i=0;i<10;i++){
+        const x=s*(1.72+rnd()*3.7),z=-1.7-rnd()*12;
+        const piece=box(portal,'Discarded paper or debris',.10+rnd()*.18,.012+rnd()*.018,.12+rnd()*.23,x,.026,z,i%3?mats.trash:mats.rust);
+        piece.rotation.y=rnd()*Math.PI;
+      }
     }
-    box(portal,'Portal lintel',3.7,.78,.35,0,3.31,-14.88,mats.concrete);
-    box(portal,'Far passage',3.5,2.95,.05,0,1.47,-15.1,mats.dark);
-    for(const z of [-2.3,-6.7,-10.9]){
-      box(portal,'Fluorescent housing',2.2,.12,.31,0,3.73,z,mats.metal);
-      box(portal,'Fluorescent diffuser',2.0,.055,.22,0,3.64,z,mats.lamp);
-      lighting(portal,0xd9e6d3,2.4,10,0,3.29,z);
+    box(portal,'Far portal lintel',3.7,.78,.35,0,3.31,-15.5,mats.concrete);
+    // Deep opening rather than a flat black wall: a dark approach beyond the hall.
+    box(portal,'Recessed passage floor',3.45,.10,4,0,-.045,-17.25,mats.tile);
+    for(const side of [-1,1])box(portal,'Recessed passage wall',.24,3.0,4,side*1.74,1.50,-17.25,mats.dark);
+    box(portal,'Passage darkness',3.5,2.95,.05,0,1.47,-19.25,mats.dark);
+    lighting(portal,0x7f9d8d,.68,6,0,2.4,-16.5);
+    const fixtures=[];
+    for(const [i,z] of [-2.0,-6.1,-10.3,-13.7].entries()){
+      box(portal,'Aged fluorescent housing',2.2,.12,.31,0,3.73,z,mats.metal);
+      const diffuser=mats.lamp.clone();
+      box(portal,'Fluorescent tube',2.0,.055,.22,0,3.64,z,diffuser);
+      const baseLevel=[2.45,1.45,1.30,.95][i];
+      const light=lighting(portal,i===0?0xd6ddc8:0xb8caaf,baseLevel,9,0,3.22,z);
+      fixtures.push({light,diffuser,baseLevel,offset:i*1.97,stable:i===0});
     }
-    lighting(portal,0xc4d9c9,1.45,5,0,2.52,-1.0);
-    box(portal,'Inspection line',2.1,.016,.10,0,.012,PASSENGER_STOP_Z,mats.edge);
-    box(portal,'Platform edge',12,.016,.17,0,.015,-.24,mats.edge);
+    // Stable inspection light preserves visibility even while distant tubes fade.
+    lighting(portal,0xe0d9bb,2.0,5.7,0,2.43,-.85);
+    box(portal,'Scuffed platform edge',12,.016,.17,0,.016,-.24,mats.edge);
+    box(portal,'Drain channel',.08,.012,12,1.62,.014,-7.6,mats.dark);
     const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=96;
     const ctx=signCanvas.getContext('2d');const signTexture=new THREE.CanvasTexture(signCanvas);signTexture.minFilter=THREE.LinearFilter;
     function label(number){
-      ctx.fillStyle='#273b38';ctx.fillRect(0,0,512,96);ctx.fillStyle='#d6e2d2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 46px monospace';ctx.fillText('PARADA '+String(number).padStart(2,'0'),256,48);
+      ctx.fillStyle='#273b38';ctx.fillRect(0,0,512,96);ctx.fillStyle='#c6d1bc';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 43px monospace';ctx.fillText('PARADA '+String(number).padStart(2,'0'),256,43);
+      for(let i=0;i<140;i++){ctx.fillStyle=i%4?'rgba(18,23,20,.15)':'rgba(187,185,153,.10)';ctx.fillRect(rnd()*512,rnd()*96,1+rnd()*11,1+rnd()*3);}
       signTexture.needsUpdate=true;
     }
-    const sign=new THREE.Mesh(new THREE.PlaneGeometry(2.65,.42),new THREE.MeshBasicMaterial({map:signTexture}));sign.position.set(0,3.15,-14.6);portal.add(sign);
+    const sign=new THREE.Mesh(new THREE.PlaneGeometry(2.65,.42),new THREE.MeshBasicMaterial({map:signTexture}));sign.position.set(0,3.15,-15.28);portal.add(sign);
     label(1);
     const tunnel=new THREE.Group();scene.add(tunnel);
     box(tunnel,'Tunnel side through door',14,3.8,.15,0,1.8,-3.25,mats.dark);
     const runningLights=[];
     for(let i=0;i<4;i++)runningLights.push(box(tunnel,'Passing lamp',.42,.18,.04,-5+i*3.5,2.6,-3.13,mats.lamp));
-    // Inside of the train: framed transparent sliding leaves, low sill and floor.
     const vestibule=new THREE.Group();scene.add(vestibule);
     box(vestibule,'Train threshold',3.8,.12,2.4,0,-.055,.90,mats.metal);
     box(vestibule,'Interior left jamb',.38,2.48,.22,-1.29,1.24,.03,mats.metal);
     box(vestibule,'Interior right jamb',.38,2.48,.22,1.29,1.24,.03,mats.metal);
     box(vestibule,'Interior header',2.97,.31,.28,0,2.45,.03,mats.metal);
     const leaves=[];
-    for(const s of [-1,1]){
-      const g=new THREE.Group();g.name='Inspection door '+s;g.position.set(s*.56,0,0);vestibule.add(g);
+    for(const side of [-1,1]){
+      const g=new THREE.Group();g.name='Inspection door '+side;g.position.set(side*.56,0,0);vestibule.add(g);
       box(g,'Transparent inspection panel',1.08,2.20,.035,0,1.10,0,mats.pane);
       box(g,'Door lower panel',1.08,.17,.085,0,.085,0,mats.metal);
       box(g,'Door upper panel',1.08,.15,.085,0,2.19,0,mats.metal);
-      box(g,'Door edge',.055,2.2,.08,-s*.53,1.10,0,mats.metal);
-      box(g,'Door side frame',.055,2.2,.08,s*.53,1.10,0,mats.metal);
-      leaves.push({g,s});
+      box(g,'Door edge',.055,2.2,.08,-side*.53,1.10,0,mats.metal);
+      box(g,'Door side frame',.055,2.2,.08,side*.53,1.10,0,mats.metal);
+      leaves.push({g,s:side});
     }
     lighting(vestibule,0xbecfbe,.72,4,0,2.21,.65);
-    scene.add(new THREE.AmbientLight(0x9facaa,.64));
-    let candidate=null,candidateId=null,stationNumber=-1,doorFraction=0;
-    function setCandidate(data){
-      if(candidate){scene.remove(candidate);candidate.userData.actor.dispose();candidate=null;}
-      candidateId=data?.id??null;
-      if(data){candidate=makePassenger(THREE,data);scene.add(candidate);}
-    }
+    scene.add(new THREE.AmbientLight(0x91a39a,.39));
+    let stationNumber=-1,doorFraction=0,lightingTime=0;
+    let flicker=!(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    const actors=new Map();
     function update(route,dt,thermalOn){
       const onPlatform=route.atStation;
       portal.visible=onPlatform;tunnel.visible=!onPlatform;
+      lightingTime+=dt;
       if(onPlatform&&route.stop!==stationNumber){stationNumber=route.stop;label(route.stop);}
-      if(route.current?.id!==candidateId && (route.current||candidate))setCandidate(route.current);
-      if(candidate){const p=route.pose();candidate.visible=!!p;
-        if(p){candidate.position.set(p.x,.014,p.z);candidate.rotation.y=p.yaw;candidate.userData.actor.pose(dt,p.walk);candidate.userData.actor.thermal(thermalOn);}
+      for(const f of fixtures){
+        const t=lightingTime+f.offset;
+        // Slow irregular fades (not strobe flashes); nearby inspection stays steady.
+        const dip=Math.pow(Math.max(0,Math.sin(t*.81+Math.sin(t*.22))),8);
+        const level=f.stable||!flicker?1:clamp(.84+.09*Math.sin(t*2.25)+.07*Math.sin(t*1.38)-dip*.58,.24,1);
+        f.light.intensity=f.baseLevel*level;
+        f.diffuser.color.setRGB(.75*level,.83*level,.72*level);
       }
-      doorFraction=lerp(doorFraction,route.doorOpen?1:0,Math.min(1,dt*5.8));
+      const visuals=route.visualActors?route.visualActors():(route.current&&route.pose()? [{data:route.current,...route.pose()}]:[]);
+      const present=new Set(visuals.map(p=>p.data.id));
+      for(const [id,actor] of actors)if(!present.has(id)){
+        scene.remove(actor);actor.userData.actor.dispose();actors.delete(id);
+      }
+      for(const p of visuals){
+        let actor=actors.get(p.data.id);
+        if(!actor){actor=makePassenger(THREE,p.data);actors.set(p.data.id,actor);scene.add(actor);}
+        actor.position.set(p.x,.014,p.z);actor.rotation.y=p.yaw;actor.userData.actor.pose(dt,p.walk);actor.userData.actor.thermal(thermalOn);
+      }
+      doorFraction=Number.isFinite(route.doorFraction)?route.doorFraction:lerp(doorFraction,route.doorOpen?1:0,Math.min(1,dt*5.8));
       leaves.forEach(({g,s})=>g.position.x=s*(.56+.98*doorFraction));
-      runningLights.forEach((l,i)=>{l.position.x+=route.speed*dt*.32;if(l.position.x>6.5)l.position.x-=14;});
+      runningLights.forEach(l=>{l.position.x+=route.speed*dt*.32;if(l.position.x>6.5)l.position.x-=14;});
     }
-    return {scene,camera,portal,tunnel,leaves,update,getCandidate:()=>candidate,getDoorFraction:()=>doorFraction};
+    return {scene,camera,portal,tunnel,leaves,update,getCandidate:()=>actors.values().next().value||null,
+      getActorPositions:()=>Array.from(actors.values()).map(a=>({id:a.userData.actor.data.id,position:a.position.toArray()})),
+      getDoorFraction:()=>doorFraction,setFlicker:value=>{flicker=!!value;},getFlicker:()=>flicker,
+      getLightLevels:()=>fixtures.map(f=>f.light.intensity)};
   }
-  const api={Route,createPassengers,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z};
+  const api={Route,createPassengers,makePursuer,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ParadaInspection=api;
 })(typeof window!=='undefined'?window:globalThis);

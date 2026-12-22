@@ -141,9 +141,9 @@
     body.room-active #routeControls{display:block;}
     #routeStatus{display:flex;justify-content:space-between;gap:12px;font-size:12px;color:#d3e5d8;margin-bottom:6px;}
     #uiRoutePhase{font-weight:bold;}#uiQueue{color:#b2bda9;text-align:right;}
-    #routeButtons{display:grid;grid-template-columns:1fr 1fr 1.45fr;gap:6px;}
+    #routeButtons{display:grid;grid-template-columns:1fr 1.45fr;gap:6px;}
     #routeButtons button{font:700 13px monospace;padding:11px 6px;min-height:44px;cursor:pointer;border:1px solid #70867c;border-radius:3px;color:#f5f5e8;background:#33473e;}
-    #routeReject{background:#533b37!important;border-color:#966a60!important;}
+    #routeClose{background:#694433!important;border-color:#c48d65!important;}
     #routeNext{background:#637f6d!important;color:#08110d!important;}
     #routeButtons button:disabled,#viewControls button:disabled{opacity:.39;cursor:default;}
     #routeControls #uiLog{font-size:11px;color:#d7dfd7;min-height:14px;margin-top:7px;}
@@ -194,6 +194,7 @@
   <button id="viewNext" type="button">C · Canal</button>
   <button id="viewAngle" type="button">B · Ángulo</button>
   <button id="viewThermal" type="button" aria-pressed="false">T · Térmica</button>
+  <button id="viewLights" type="button" aria-pressed="false">Luz estable</button>
   <button id="viewDetach" type="button">Soltar vagón</button>
   <button id="viewExitLab" type="button" hidden>Salir del lab</button>
 </div>
@@ -201,8 +202,7 @@
 <div id="routeControls" aria-label="Operación del tren">
   <div id="routeStatus"><span id="uiRoutePhase">LISTO PARA PARTIR</span><span id="uiQueue">50 paradas</span></div>
   <div id="routeButtons">
-    <button id="routeAccept" type="button" disabled>Admitir [E]</button>
-    <button id="routeReject" type="button" disabled>Rechazar [R]</button>
+    <button id="routeClose" type="button" disabled>Cerrar puerta [E]</button>
     <button id="routeNext" type="button">Siguiente parada [N]</button>
   </div>
   <div id="uiLog" role="status">Pulsa Siguiente parada para comenzar.</div>
@@ -237,18 +237,18 @@
   <p>
     Eres el conductor del último tren de evacuación.<br><br>
     Pulsa <b>Siguiente parada</b>. El tren acelera y frena automáticamente.<br>
-    Observa el monitor de la puerta: los pasajeros se acercan de frente, uno por uno.<br>
-    <b>Admitir</b> abre la puerta solo al pasajero actual. <b>Rechazar</b> lo deja fuera.<br>
-    Vigila a los admitidos en el monitor de vagones. Puedes marcharte sin esperar al resto.<br>
-    No todos los movimientos extraños indican una amenaza.
+    Al llegar, las puertas se abren solas y las personas se acercan de frente.<br>
+    Algo puede venir detrás. Observa el monitor y decide cuándo <b>Cerrar puerta</b>.<br>
+    Cerrar demasiado pronto deja personas fuera; esperar demasiado permite que algo entre.<br>
+    Las puertas tardan en cerrar. No podrás volver a abrirlas en esa parada.
   </p>
   <button id="startBtn">ARRANCAR LOCOMOTORA</button>
   <button id="interiorLabBtn">INSPECCIONAR TREN · SIN AMENAZAS</button>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="train-interior.js"></script>
-<script src="station-inspection.js"></script>
+<script src="train-interior.js?v=04"></script>
+<script src="station-inspection.js?v=04"></script>
 <script>
 (() => {
   // =========================================================
@@ -542,11 +542,11 @@
   stationBackWall.position.set(5.9, 2.1, 0);
   stationGroup.add(stationBackWall);
 
-  const stationLight1 = new THREE.PointLight(0xd9f99d, 2.2, 22);
+  const stationLight1 = new THREE.PointLight(0xb4c5ab, .85, 22);
   stationLight1.position.set(3.2, 3.6, 6);
   stationGroup.add(stationLight1);
 
-  const stationLight2 = new THREE.PointLight(0xd9f99d, 1.8, 22);
+  const stationLight2 = new THREE.PointLight(0xb4c5ab, .62, 22);
   stationLight2.position.set(3.2, 3.6, -10);
   stationGroup.add(stationLight2);
 
@@ -581,7 +581,6 @@
       { id: 4, capacity: 6, passengers: [], hasMonster: false }
     ],
     labDoorSample: null,
-    reservedWagon: null,
     lostPassengers: 0,
     mouseX: 0,
     mouseY: 0,
@@ -608,40 +607,29 @@
     return { total, elec, tech, work };
   }
 
-  function spaceWagon(){
-    // Board the first available seat in the carriage nearest the locomotive.
-    return state.wagons.find(w=>w.passengers.length<w.capacity)||null;
-  }
+  function seatedCount(w){return w.passengers.filter(p=>!p.standing).length;}
+  function freeSeats(){return state.wagons.reduce((n,w)=>n+Math.max(0,w.capacity-seatedCount(w)),0);}
+  function spaceWagon(){return state.wagons.find(w=>seatedCount(w)<w.capacity)||null;}
   function nextStop(){
-    if(!state.started||state.gameOver||state.labMode)return;
-    if(!route.canDepart)return;
-    if(!route.next())return;
-    state.doorsOpen=false;
-    state.reservedWagon=null;
-    syncRouteControls();
+    if(!state.started||state.gameOver||state.labMode||!route.next())return;
+    state.doorsOpen=false;syncRouteControls();
   }
-  function admitPassenger(){
+  function closeDoors(){
     if(!state.started||state.gameOver)return;
     if(state.labMode){state.doorsOpen=!state.doorsOpen;syncRouteControls();return;}
-    const wagon=spaceWagon();
-    if(!wagon){logMsg('No quedan plazas. Puedes rechazar o continuar.');return;}
-    if(!route.accept(true))return;
-    state.reservedWagon=wagon.id;
-    if(!state.labMode)playNoise(.18,.035);
-    syncRouteControls();
-  }
-  function rejectPassenger(){
-    if(!state.started||state.gameOver||state.labMode)return;
-    if(route.reject())syncRouteControls();
+    if(!route.close())return;
+    logMsg('Cerrando puertas…');playNoise(.25,.025);syncRouteControls();
   }
   function completeBoard(candidate){
-    const wagon=state.wagons.find(w=>w.id===state.reservedWagon&&w.passengers.length<w.capacity);
-    state.reservedWagon=null;
-    if(!wagon){logMsg('No se pudo asignar plaza al pasajero.');return;}
-    // The same appearance, role, and anomaly are stored, not a replacement sprite.
-    wagon.passengers.push({...candidate,acquiredAt:route.stop,exposure:0});
+    const seat=spaceWagon(),wagon=seat||(candidate.isPursuer?state.wagons[state.wagons.length-1]:null);
+    if(!wagon){
+      if(candidate.isPursuer){logMsg('Algo ha alcanzado el tren.');endGame(false);}
+      return;
+    }
+    wagon.passengers.push({...candidate,standing:!seat,acquiredAt:route.stop,exposure:0});
     wagon.hasMonster=wagon.passengers.some(p=>p.isMimic);
-    logMsg('Pasajero admitido en el vagón '+String(wagon.id).padStart(2,'0')+'.');
+    // Keep the census neutral: the camera, not a warning label, gives the clues.
+    if(route.phase!=='closing'&&route.phase!=='sealed')logMsg('Personas subiendo al tren. Vigila el andén.');
     refreshCCTV();
   }
   function onArrival(){
@@ -661,18 +649,17 @@
   }
   function processRouteEvents(events){
     for(const e of events){
+      if(state.gameOver)break;
       if(e.type==='departed'){
         state.stopIndex=e.target;
-        logMsg('En camino a la parada '+String(e.target).padStart(2,'0')+(e.left?' · '+e.left+' sin inspeccionar':'')+'.');
+        logMsg('En camino a la parada '+String(e.target).padStart(2,'0')+'.');
       }else if(e.type==='arrived'){
-        state.stopIndex=e.stop;logMsg('Parada '+String(e.stop).padStart(2,'0')+' · observa la puerta.');
-        onArrival();
-      }else if(e.type==='inspection'){
-        logMsg('Pasajero en la línea de inspección. Decide si puede entrar.');
+        state.stopIndex=e.stop;onArrival();
+        logMsg('Puertas abriendo automáticamente. Observa a quienes se acercan.');
       }else if(e.type==='accepted'){
         completeBoard(e.candidate);
-      }else if(e.type==='rejected'){
-        logMsg('Pasajero rechazado. La puerta permanece cerrada.');
+      }else if(e.type==='sealed'){
+        logMsg('Puertas cerradas. Puedes continuar a la siguiente parada.');
       }else if(e.type==='finished'){
         state.stopIndex=route.maxStops;endGame(true);
       }
@@ -704,12 +691,19 @@
     const w=state.wagons[state.camIndex];
     wagonSignMesh.material.map=wagonLabelTextures[w.id-1];wagonSignMesh.material.needsUpdate=true;
     interior.setThermal(state.thermalOn);
+    let seated=0,standing=0;
     w.passengers.forEach((p,idx)=>{
       const actor=ParadaInspection.makePassenger(THREE,{...p,id:p.id||'lab-'+w.id+'-'+idx,heat:p.heat??.76});
-      const s=idx%2===0?-1:1,z=interior.seatPositions[Math.min(2,Math.floor(idx/2))];
-      actor.position.set(s*1.13,-.03,z);
-      actor.rotation.y=-s*Math.PI/2;
-      actor.userData.actor.pose(0,0,true);actor.userData.actor.thermal(state.thermalOn);
+      if(p.standing){
+        const k=standing++;if(k>=12){actor.userData.actor.dispose();return;}
+        actor.position.set(k%2?.32:-.32,-.03,-3.25+Math.floor(k/2)*1.27);
+        actor.rotation.y=k%2?.2:Math.PI-.2;
+      }else{
+        const k=seated++,s=k%2===0?-1:1,z=interior.seatPositions[Math.min(2,Math.floor(k/2))];
+        actor.position.set(s*1.13,-.03,z);actor.rotation.y=-s*Math.PI/2;
+      }
+      actor.userData.seated=!p.standing;
+      actor.userData.actor.pose(0,0,!p.standing);actor.userData.actor.thermal(state.thermalOn);
       cctvPassengerSprites.add(actor);
     });
   }
@@ -718,7 +712,7 @@
   // 8. ACCIONES DEL CONDUCTOR
   // =========================================================
   function toggleDoors() {
-    admitPassenger();
+    closeDoors();
   }
 
   function toggleThermal() {
@@ -735,7 +729,7 @@
   function uncoupleRearWagon() {
     if (!state.started || state.gameOver) return;
     if (state.labMode) { logMsg('El laboratorio no modifica la composición del tren.'); return; }
-    if (route.phase==='board'||route.phase==='closing'){logMsg('Espera a que las puertas se cierren.');return;}
+    if (route.atStation&&route.phase!=='sealed'){logMsg('Espera a que las puertas se cierren.');return;}
     if (state.wagons.length === 0) {
       logMsg('Ya no quedan vagones para desacoplar.', true);
       return;
@@ -772,6 +766,8 @@
     document.getElementById('viewDoor').textContent=state.cctvFullscreen&&state.activeView==='door'?'D · Cabina':'D · Puerta';
     document.getElementById('viewAngle').disabled=state.camIndex==='ext';
     document.getElementById('viewThermal').setAttribute('aria-pressed',String(state.thermalOn));
+    document.getElementById('viewLights').setAttribute('aria-pressed',String(!doorRig.getFlicker()));
+    document.getElementById('viewLights').textContent=doorRig.getFlicker()?'Luz estable':'Luz inestable';
     document.getElementById('cameraHeader').textContent=viewLabel();
   }
   function focusView(type) {
@@ -783,18 +779,17 @@
   let routeUiKey='';
   function syncRouteControls(){
     const lab=state.labMode,phase=route.phase;
-    const key=[lab,phase,route.pending,route.target,route.stop,state.doorsOpen,state.gameOver,state.wagons.length,!!spaceWagon()].join('|');
+    const key=[lab,phase,route.pending,route.target,route.stop,state.doorsOpen,state.gameOver,state.wagons.length,freeSeats()].join('|');
     if(key===routeUiKey)return;routeUiKey=key;
-    const labels={ready:'LISTO PARA PARTIR',travel:'EN TRAYECTO A '+String(route.target).padStart(2,'0'),approach:'PASAJERO ACERCÁNDOSE',inspect:'INSPECCIONA AL PASAJERO',board:'ABORDANDO',closing:'CERRANDO PUERTA',reject:'PASAJERO RETIRÁNDOSE',clear:'ANDÉN DESPEJADO',finished:'RECORRIDO COMPLETADO'};
+    const labels={ready:'LISTO PARA PARTIR',travel:'EN TRAYECTO A '+String(route.target).padStart(2,'0'),opening:'ABRIENDO PUERTAS',open:'PUERTAS ABIERTAS',closing:'CERRANDO PUERTAS',sealed:'PUERTAS CERRADAS',finished:'RECORRIDO COMPLETADO'};
     document.getElementById('uiRoutePhase').textContent=lab?'LABORATORIO SIN AMENAZAS':labels[phase];
-    document.getElementById('uiQueue').textContent=lab?'Cámaras de prueba':(route.atStation?route.pending+' por resolver':route.stop+' de 50 paradas');
-    const accept=document.getElementById('routeAccept'),reject=document.getElementById('routeReject'),next=document.getElementById('routeNext');
-    accept.disabled=state.gameOver||(!lab&&(!route.canDecide||!spaceWagon()));
-    reject.disabled=lab||state.gameOver||!route.canDecide;
+    document.getElementById('uiQueue').textContent=lab?'Cámaras de prueba':(route.atStation?route.pending+' en andén':route.stop+' de 50 paradas');
+    const close=document.getElementById('routeClose'),next=document.getElementById('routeNext');
+    close.disabled=state.gameOver||(!lab&&!route.canClose);
     next.disabled=lab||state.gameOver||!route.canDepart;
-    accept.textContent=lab?'E · '+(state.doorsOpen?'Cerrar puertas':'Abrir puertas'):'Admitir [E]';
-    next.textContent=lab?'Modo inspección':route.phase==='travel'?'Viajando…':route.stop===route.maxStops?(route.pending?'Finalizar · quedan '+route.pending:'Finalizar ruta [N]'):route.atStation&&route.pending?'Siguiente · quedan '+route.pending:'Siguiente parada [N]';
-    document.getElementById('viewDetach').disabled=lab||state.gameOver||!state.wagons.length||phase==='board'||phase==='closing';
+    close.textContent=lab?'E · '+(state.doorsOpen?'Cerrar puerta':'Abrir puerta'):phase==='closing'?'Cerrando…':phase==='sealed'?'Puerta cerrada':'Cerrar puerta [E]';
+    next.textContent=lab?'Modo inspección':phase==='travel'?'Viajando…':route.stop===route.maxStops?'Finalizar ruta [N]':'Siguiente parada [N]';
+    document.getElementById('viewDetach').disabled=lab||state.gameOver||!state.wagons.length||(route.atStation&&phase!=='sealed');
   }
   function switchCctvAngle() {
     if (!state.started || state.gameOver || state.camIndex==='ext') return;
@@ -808,8 +803,8 @@
   document.getElementById('viewThermal').addEventListener('click',toggleThermal);
   document.getElementById('viewDetach').addEventListener('click',uncoupleRearWagon);
   document.getElementById('routeNext').addEventListener('click',nextStop);
-  document.getElementById('routeAccept').addEventListener('click',admitPassenger);
-  document.getElementById('routeReject').addEventListener('click',rejectPassenger);
+  document.getElementById('routeClose').addEventListener('click',closeDoors);
+  document.getElementById('viewLights').addEventListener('click',()=>{doorRig.setFlicker(!doorRig.getFlicker());syncViewControls();});
   document.getElementById('viewExitLab').addEventListener('click',()=>{ const url=new URL(location.href);url.searchParams.delete('lab');location.assign(url.href); });
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
@@ -820,7 +815,6 @@
     if (k === 'v') toggleCctvView();
     if (k === 'd') focusView('door');
     if (k === 'n') nextStop();
-    if (k === 'r') rejectPassenger();
     if (k === 'b') switchCctvAngle();
     if (k === 'escape' && state.cctvFullscreen) { state.cctvFullscreen=false;syncViewControls(); }
     if (k === 'e' || k === ' ') toggleDoors();
@@ -938,7 +932,7 @@
     ov.querySelector('p').innerHTML = `
       Llegaste a la parada <b>${state.stopIndex} / ${state.maxStops}</b>.<br>
       Sobrevivientes salvados: <b class="good">${rescued}</b> personas.<br>
-      Rechazados: ${route.rejected} · Sin inspeccionar: ${route.left}<br>
+      Personas que quedaron fuera: ${route.left}<br>
       Personas perdidas: ${state.lostPassengers}<br>
       Vagones intactos: <b>${state.wagons.length}</b>
       ${extraNote}
@@ -968,7 +962,7 @@
       const specs = countSpecialists();
 
       const previousSpeed=state.speed;
-      const events=route.tick(dt);
+      const events=route.tick(dt,freeSeats());
       state.speed=route.speed;
       state.distanceToStop=route.distance;
       state.throttle=Math.abs(state.speed-previousSpeed)<.001?0:state.speed>previousSpeed?1:-1;
@@ -1014,7 +1008,7 @@
       cctvWagonLight.intensity = 2.0;
 
       // The station remains legible. The inspection hall has its own lights.
-      stationLight1.intensity=2.2;stationLight2.intensity=1.8;
+      stationLight1.intensity=.85;stationLight2.intensity=.62;
   
       // Batería térmica
       if (state.thermalOn) {
@@ -1031,7 +1025,7 @@
     }
     if(state.started){
       doorRig.update(state.labMode?state.labDoorSample:route,dt,state.thermalOn);
-      cctvPassengerSprites.children.forEach(actor=>actor.userData.actor?.pose(dt,0,true));
+      cctvPassengerSprites.children.forEach(actor=>actor.userData.actor?.pose(dt,0,actor.userData.seated!==false));
       syncRouteControls();
     }
 
@@ -1040,7 +1034,8 @@
     throttleLever.rotation.x=-state.throttle*.45;
     needlePivot.rotation.z=Math.PI*(.8333-(Math.min(140,state.speed*3.6)/140)*1.6667);
     wiperPivot.rotation.z=state.speed>6?Math.sin(now*.0015)*.55:0;
-    state.doorAnim += ((state.doorsOpen?1:0)-state.doorAnim)*Math.min(1,dt*6.5);
+    if(state.labMode)state.doorAnim+=((state.doorsOpen?1:0)-state.doorAnim)*Math.min(1,dt*6.5);
+    else state.doorAnim=route.doorFraction;
     slidingDoorMesh.position.z=-1.6-state.doorAnim*1.15;
     interior.setDoors(state.doorAnim);
     camera.position.y=1.56+(state.speed>1?Math.sin(now*.035)*.006:0);
@@ -1050,9 +1045,9 @@
     document.getElementById('uiDist').textContent=distDisplay+' m';
     document.getElementById('uiSpeed').textContent=speedDisplay+' km/h';
     const doorEl=document.getElementById('uiDoorState');
-    doorEl.textContent=state.doorsOpen?'[ABIERTAS]':'[CERRADAS]'; doorEl.className=state.doorsOpen?'accent':'good';
+    doorEl.textContent=!state.labMode&&route.phase==='closing'?'[CERRANDO]':!state.labMode&&route.phase==='opening'?'[ABRIENDO]':state.doorsOpen?'[ABIERTAS]':'[CERRADAS]'; doorEl.className=state.doorsOpen?'accent':'good';
     document.getElementById('uiWagons').textContent=state.wagons.length;
-    document.getElementById('uiCap').textContent=specs.total+' / '+state.wagons.reduce((n,w)=>n+w.capacity,0);
+    document.getElementById('uiCap').textContent=state.wagons.reduce((n,w)=>n+seatedCount(w),0)+' / '+state.wagons.reduce((n,w)=>n+w.capacity,0);
     document.getElementById('uiSaved').textContent=specs.total;
     document.getElementById('uiElec').textContent=specs.elec;
     document.getElementById('uiTech').textContent=specs.tech;
@@ -1110,10 +1105,11 @@
     window.PARADA50_INTERIOR_LAB = {
       snapshot: () => ({
         labMode:state.labMode, phase:state.labMode?'lab':route.phase,
-        pending:route.pending, target:route.target, current:route.current?.id||null,
+        pending:route.pending, target:route.target, stationTime:route.stationElapsed,
+        actors:doorRig.getActorPositions(), flicker:doorRig.getFlicker(), doorLightLevels:doorRig.getLightLevels(),
         waitingCandidate:doorRig.getCandidate()?.position.toArray()||null,
         doorView:state.activeView==='door', monitoringDoor:doorRig.getDoorFraction(),
-        accepted:route.accepted,rejected:route.rejected,left:route.left,
+        accepted:route.accepted,left:route.left,
         wagon:state.camIndex==='ext'?'ext':state.wagons[state.camIndex]?.id,
         angle:state.cctvAngle, expanded:state.cctvFullscreen, doors:state.doorsOpen,
         doorFraction:state.doorAnim, doorLeaves:interior.doorLeaves.map(d=>({side:d.side,offset:d.mesh.position.z-d.closedZ})),
