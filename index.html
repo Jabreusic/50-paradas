@@ -368,14 +368,105 @@
   // =========================================================
   let audioCtx = null;
   let lastClackTime = 0;
+  let masterGain = null;
+  let amb = null;              // capas de ambiente procedural
+  let ambDuckUntil = 0;        // corte de silencio tras el golpe a la puerta
+  let ambLastUpdate = 0, ambNextDrip = 0, ambLastBrake = 0;
 
   function initAudio() {
     const AudioCtor=window.AudioContext||window.webkitAudioContext;
     if(!AudioCtor)return;
     try {
-      if (!audioCtx) audioCtx = new AudioCtor();
+      if (!audioCtx) {
+        audioCtx = new AudioCtor();
+        const comp = audioCtx.createDynamicsCompressor();
+        comp.threshold.value = -18; comp.ratio.value = 6;
+        masterGain = audioCtx.createGain(); masterGain.gain.value = 0.9;
+        masterGain.connect(comp); comp.connect(audioCtx.destination);
+        startAmbience();
+      }
       if (audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
     } catch (_) { audioCtx=null; }
+  }
+
+  function noiseBuffer(seconds, brown) {
+    const len = Math.floor(audioCtx.sampleRate * seconds);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0); let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      if (brown) { last = (last + 0.02 * white) / 1.02; d[i] = last * 3.2; }
+      else d[i] = white;
+    }
+    return buf;
+  }
+  function ambLayer(source, filterType, freq, q) {
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = filterType; filter.frequency.value = freq; filter.Q.value = q || 0.7;
+    const gain = audioCtx.createGain(); gain.gain.value = 0;
+    source.connect(filter); filter.connect(gain); gain.connect(masterGain);
+    source.start();
+    return { source, filter, gain };
+  }
+  function startAmbience() {
+    try {
+      const loop = (buf) => { const src = audioCtx.createBufferSource(); src.buffer = buf; src.loop = true; return src; };
+      const brown = noiseBuffer(4, true), white = noiseBuffer(2, false);
+      amb = {
+        rumble: ambLayer(loop(brown), 'lowpass', 110),          // túnel y motor
+        hiss: ambLayer(loop(white), 'bandpass', 950, 0.5),      // aire y rieles
+        murmur: ambLayer(loop(white), 'bandpass', 480, 0.35),   // pasajeros a bordo
+        radio: ambLayer(loop(white), 'bandpass', 1750, 0.6),    // estática del canal 9
+      };
+      const humOsc = audioCtx.createOscillator(); humOsc.type = 'sine'; humOsc.frequency.value = 120;
+      amb.hum = ambLayer(humOsc, 'lowpass', 400);               // fluorescente del andén
+      const uvOsc = audioCtx.createOscillator(); uvOsc.type = 'sawtooth'; uvOsc.frequency.value = 1560;
+      amb.uv = ambLayer(uvOsc, 'lowpass', 900);                 // zumbido de la UV
+      // El murmullo respira: un LFO lento modula su volumen.
+      const lfo = audioCtx.createOscillator(); lfo.frequency.value = 0.13;
+      const lfoGain = audioCtx.createGain(); lfoGain.gain.value = 0.35;
+      lfo.connect(lfoGain); lfoGain.connect(amb.murmur.gain.gain); lfo.start();
+    } catch (_) { amb = null; }
+  }
+  function ambSet(layer, value, tau) {
+    if (layer) layer.gain.gain.setTargetAtTime(Math.max(0, value), audioCtx.currentTime, tau || 0.25);
+  }
+  function duckAmbience(seconds) {
+    if (!audioCtx || !masterGain) return;
+    ambDuckUntil = performance.now() + seconds * 1000;
+  }
+  function updateAmbience(now) {
+    if (!audioCtx || !amb || now - ambLastUpdate < 90) return;
+    ambLastUpdate = now;
+    const ducked = now < ambDuckUntil;
+    const silent = state.paused || state.gameOver || !state.started;
+    masterGain.gain.setTargetAtTime(silent ? 0 : ducked ? 0.04 : 0.9, audioCtx.currentTime, ducked ? 0.02 : 0.35);
+    if (silent) return;
+    const speed = Math.min(1, (state.speed || 0) / 20);
+    const atStation = route.atStation || route.phase === 'departing';
+    const alive = Math.max(0, route.rescued - state.lostPassengers);
+    ambSet(amb.rumble, 0.012 + speed * 0.11);
+    amb.rumble.filter.frequency.setTargetAtTime(80 + speed * 90, audioCtx.currentTime, 0.3);
+    ambSet(amb.hiss, speed * speed * 0.028);
+    ambSet(amb.hum, atStation ? 0.0075 : 0, 0.6);
+    // Cada rescatado suma murmullo; cada desaparición lo apaga un poco.
+    ambSet(amb.murmur, Math.min(0.02, alive * 0.0016), 1.2);
+    ambSet(amb.radio, document.getElementById('radioPanel')?.hidden === false ? 0.006 : 0, 0.15);
+    ambSet(amb.uv, state.thermalOn ? 0.0045 : 0, 0.05);
+    if (state.thermalOn) amb.uv.source.frequency.setTargetAtTime(900 + state.uvBattery.charge * 7, audioCtx.currentTime, 0.1);
+    // Frenada: chirrido metálico breve al acercarse al andén.
+    if (state.throttle < 0 && state.speed > 7 && now - ambLastBrake > 2600) {
+      ambLastBrake = now;
+      playTone(2350, 'sine', 0.9, 0.006, 1750);
+      playTone(3120, 'sine', 0.7, 0.0035, 2400, 0.12);
+    }
+    // Gotas en el andén vacío: el silencio también suena.
+    if (route.atStation && route.pending === 0 && now > ambNextDrip) {
+      ambNextDrip = now + 2800 + Math.random() * 4200;
+      const f = 780 + Math.random() * 420;
+      playTone(f, 'sine', 0.16, 0.012, f * 0.55);
+      playTone(f * 0.98, 'sine', 0.22, 0.005, f * 0.5, 0.34);
+    }
   }
 
   function playTone(freq, type, dur, vol = 0.08, slideTo = null, delay=0) {
@@ -390,7 +481,7 @@
       gain.gain.setValueAtTime(vol, when);
       gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
       osc.connect(gain);
-      gain.connect(audioCtx.destination);
+      gain.connect(masterGain || audioCtx.destination);
       osc.start(when);
       osc.stop(when + dur);
     } catch(e) {}
@@ -417,7 +508,7 @@
       gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(audioCtx.destination);
+      gain.connect(masterGain || audioCtx.destination);
       src.start();
     } catch(e) {}
   }
@@ -884,7 +975,8 @@
         state.stopIndex=e.target;offUV();
         logMsg('En camino a la parada '+String(e.target).padStart(2,'0')+'.');
       }else if(e.type==='arrived'){
-        state.stopIndex=e.stop;state.nextFootstep=.32;const protectedBefore=route.story?.prevented;
+        state.stopIndex=e.stop;state.nextFootstep=.32;playNoise(.4,.018);playTone(160,'sine',.3,.015,240);
+        const protectedBefore=route.story?.prevented;
         const missing=onArrival();
         const apparentEmpty=['empty','late-civilian','late-monster'].includes(route.kind);
         logMsg(missing?(missing===1?'Falta una persona':'Faltan '+missing+' personas')+' a bordo. Algo viaja contigo.':
@@ -903,10 +995,11 @@
       }else if(e.type==='accepted'){
         completeBoard(e.candidate);
       }else if(e.type==='sealed'){
-        if(state.doorOnly)doorRig.impulse(.36);logMsg(state.doorOnly?'Puerta sellada.':'Puertas cerradas. Puedes continuar a la siguiente parada.');
+        if(state.doorOnly)doorRig.impulse(.36);playNoise(.32,.02);playTone(190,'sine',.22,.02,90);
+        logMsg(state.doorOnly?'Puerta sellada.':'Puertas cerradas. Puedes continuar a la siguiente parada.');
       }else if(e.type==='doorImpact'){
         if(state.doorOnly)doorRig.impulse(1);playTone(58,'sine',.20,e.escape?.10:.04,34);playNoise(.16,e.escape?.07:.02);
-        if(e.escape)logMsg('¡GOLPEÓ LA PUERTA AL SALIR!',true);
+        if(e.escape){logMsg('¡GOLPEÓ LA PUERTA AL SALIR!',true);duckAmbience(1.7);}
       }else if(e.type==='finished'){
         state.stopIndex=route.maxStops;endGame(true);
       }
@@ -1438,6 +1531,7 @@
     requestAnimationFrame(animate);
     const dt = Math.max(0,Math.min(0.12, (now - lastTime) / 1000));
     lastTime = now;
+    updateAmbience(now);
     if(assetLoading||state.paused||state.gameOver)return;
     if(!state.started){renderMenu(now);return;}
 
