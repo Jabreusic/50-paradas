@@ -235,6 +235,8 @@
     #pauseScreen p{line-height:1.6;max-width:420px;}
     #resumeRoute{padding:14px 28px;font-weight:bold;letter-spacing:2px;}
     #overlay.ended h1{font-size:clamp(22px,5vw,45px);letter-spacing:2px;}
+    #overlay.ended{justify-content:flex-end;background:linear-gradient(180deg,transparent 34%,rgba(4,8,10,.88) 62%)!important;}
+    #overlay.ended>*{max-width:640px;}
     #overlay.ended #missionBrief{display:none;}
     #routeReview{width:min(96%,520px);margin:8px 0;color:#e4deca;font-size:14px;}
     #routeReview summary{cursor:pointer;color:#d8c98f;letter-spacing:1px;padding:8px;}
@@ -368,6 +370,7 @@
 <script src="sound.js"></script>
 <script src="radio-story.js?v=012"></script>
 <script src="radio-voices.js?v=02" defer></script>
+<script src="ending-voices.js?v=01" defer></script>
 <script>
 (() => {
   // =========================================================
@@ -1373,14 +1376,23 @@
     let extraNote = '';
     if(state.doorOnly){
       showRouteReview();
+      let endingTitle=null;
       if(route.story){
         const story=route.story;
-        const [title,text]=story.ending(hiddenMonsters,rescued,route.rescueTarget);
+        const [title,text]=story.ending(hiddenMonsters,rescued,route.rescueTarget);endingTitle=title;
         if(story.flags.cut&&!hiddenMonsters&&rescued)whistle(true);
         ui('ending').hidden=false;
         ui('ending').innerHTML='<b>'+title+'</b>'+text+'<small>Desapariciones evitadas · '+story.prevented+' &nbsp; Intrusos aislados · '+story.savedAtGate+'</small>';
         ui('storyReview').hidden=false;ui('storyRows').innerHTML=journal(story);
       }
+      // The passengers leave one by one behind the ending text;
+      // infiltrators reveal themselves as they step onto the platform.
+      route.beginEnding(state.wagons.flatMap(w=>w.passengers));
+      const newsTitle=endingTitle||(hiddenMonsters?'El andén cerrado':rescued?'Salida norte':'El último conductor');
+      setTimeout(()=>{try{
+        const src=window.EndingNews?.[newsTitle];
+        if(src){const a=new Audio(src);a.volume=.95;a.play().catch(()=>{});}
+      }catch(_){}},900);
       const clean=hiddenMonsters===0,complete=rescued===route.rescueTarget;
       ov.querySelector('h1').textContent=complete&&clean?'¡MISIÓN CUMPLIDA!':'RUTA COMPLETADA';
       ov.querySelector('h1').style.color=complete&&clean?'#80ed99':'#ef946f';
@@ -1492,6 +1504,9 @@
     requestAnimationFrame(animate);
     const dt = Math.max(0,Math.min(0.12, (now - lastTime) / 1000));
     lastTime = now;
+    if(state.gameOver&&route.ending){
+      route.tickEnding(dt);doorRig.update(route,dt,false,true);renderDoor(null,camera.aspect);return;
+    }
     if(assetLoading||state.paused||state.gameOver)return;
     if(!state.started){renderMenu(now);return;}
 

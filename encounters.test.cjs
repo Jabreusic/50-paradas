@@ -31,6 +31,8 @@ for(let i=0;i<100;i++){
   }
   assert.equal(r.phase,'finished');
   assert.deepEqual(seen,[-11,-5.7,-1.55]);
+  assert(r.sightings.length===3&&r.sightings[1]-r.sightings[0]>=8&&r.sightings[2]-r.sightings[1]>=8,
+    'watcher sightings spread out: '+r.sightings);
   assert.equal(r.reports.length,50);
   assert.equal(r.rescued+r.left,r.rescueTarget);
   assert(attacks>0);

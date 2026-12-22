@@ -157,9 +157,17 @@
         return {stop:i+1,kind,people:scenarioPassengers(i+1,kind,random)};
       }):[];
       this.rescueTarget=this.manifest.reduce((n,s)=>n+s.people.filter(p=>!p.isMimic).length,0);
-      // Three sightings in playable stations, independent of the manifest.
+      // Three sightings, far apart so dread has time to settle between them:
+      // the nearest playable platform to stops 13, 28 and 43.
       const platforms=this.manifest.filter(s=>s.stop>=2&&!['infested','late-civilian','late-monster','empty'].includes(s.kind));
-      this.sightings=platforms.filter((_,i)=>[0,2,4].includes(i)).map(s=>s.stop);
+      this.sightings=[];
+      for(const target of [13,28,43]){
+        const best=platforms.filter(s=>!this.sightings.includes(s.stop))
+          .sort((a,b)=>Math.abs(a.stop-target)-Math.abs(b.stop-target))[0];
+        if(best)this.sightings.push(best.stop);
+      }
+      this.sightings.sort((a,b)=>a-b);
+      this.ending=null;
       this.watcher={...makePursuer(7),id:'quieto',modelIndex:2,uvSignal:1};
       this.chase=null;this.attack=null;
       this.reports=[];this.rescued=0;this.infiltrated=0;this.lastReport=null;
@@ -459,12 +467,39 @@
       }
       return this.events.splice(0);
     }
+    beginEnding(passengers){
+      this.ending={passengers:[...passengers],elapsed:0};
+      this.doorFraction=1;this.actors=[];
+    }
+    tickEnding(dt){if(this.ending)this.ending.elapsed+=dt;}
+    endingActors(){
+      if(!this.ending)return null;
+      const poses=[],t=this.ending.elapsed;
+      this.ending.passengers.forEach((data,i)=>{
+        const start=i*.55,age=t-start;
+        if(age<0||age>7)return;
+        const u=Math.min(1,age/5.2);
+        poses.push({data,x:(i%2?.34:-.34)*(1-u)+((i%3)-1)*1.15*u,
+          z:1.35-u*8.4,walk:age<5.2?1:0,velocity:1.62,yaw:Math.PI,
+          anomaly:data.isMimic?.95:0,strike:data.isMimic?.28:0,
+          status:'exiting',distance:Math.max(0,u*8.4-1.35)});
+      });
+      return poses;
+    }
     visualActors(){
+      const parade=this.endingActors();
+      if(parade)return parade;
       const poses=this.platformActors();
       if(!this.automatic||!this.stationVisible)return poses;
       const i=this.sightings.indexOf(this.phase==='travel'?this.target:this.stop);
-      if(i>=0)poses.push({data:this.watcher,x:[1.94,1.38,.57][i]+this.stationOffset,z:[-11,-5.7,-1.55][i],
-        walk:0,velocity:0,yaw:-.16,anomaly:.82,status:'watching',frozen:true});
+      if(i>=0){
+        // He greets you. Slowly. The closer the sighting, the clearer the wave.
+        const t=this.stationElapsed;
+        const strike=i===2&&t>2.2?.62+.30*Math.sin((t-2.2)*2.4):i===1&&t>3.2?.34:0;
+        poses.push({data:this.watcher,x:[1.94,1.38,.57][i]+this.stationOffset,z:[-11,-5.7,-1.55][i],
+          walk:0,velocity:0,yaw:-.16,anomaly:.82,strike,hand:'Right',greeting:i>0,
+          status:'watching',frozen:true});
+      }
       const a=this.attack;
       if(!a||this.phase!=='departing')return poses;
       const t=this.elapsed,x=a.x+this.stationOffset,z=a.z;
@@ -1124,8 +1159,8 @@
         actor.userData.lastGround={x:p.x,z:p.z};
         actor.position.set(p.x,.014+(p.y||0),p.z);
         actor.rotation.set(p.pitch||0,p.yaw,p.roll||0,'YXZ');
-        if(renderActors&&(!p.frozen||!actor.userData.fixed))actor.userData.actor.pose(p.frozen?0:dt,p.walk,!!p.seated,velocity,{distance:p.distance??Math.max(0,-p.z),anomaly:p.anomaly,strike:p.strike,hand:p.hand,reacting:p.reacting});
-        actor.userData.fixed=p.frozen;actor.userData.actor.thermal(thermalOn&&!route.automatic);
+        if(renderActors&&(!p.frozen||p.greeting||!actor.userData.fixed))actor.userData.actor.pose(p.frozen&&!p.greeting?0:dt,p.walk,!!p.seated,velocity,{distance:p.distance??Math.max(0,-p.z),anomaly:p.anomaly,strike:p.strike,hand:p.hand,reacting:p.reacting});
+        actor.userData.fixed=p.frozen&&!p.greeting;actor.userData.actor.thermal(thermalOn&&!route.automatic);
         const uvRange=clamp(1-(Math.hypot(p.x*.65,p.distance??Math.max(0,-p.z))-1.2)/6.4,0,1);
         actor.userData.actor.uv?.(uvOn,uvRange);
       }
