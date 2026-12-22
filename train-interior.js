@@ -3,7 +3,7 @@
   'use strict';
 
   function build(THREE, opts) {
-    const { scene, cctvTarget, wagonLabelTextures } = opts;
+    const { scene, cctvTarget, doorTarget, wagonLabelTextures } = opts;
     const TAU = Math.PI * 2;
     const cabinGroup = new THREE.Group();
     cabinGroup.name = 'Driver cab';
@@ -234,15 +234,31 @@
       sign(cabinGroup,'Wagon label '+(i+1),'0'+(i+1),.10,.05,x,1.015,-.25,0,-Math.PI/2);
     }
     // CCTV stack: screen, physical bezel, visual channel label and a shelf.
-    const monitor = new THREE.Group();monitor.name='CCTV monitor assembly';monitor.position.set(.86,1.51,-.78);monitor.rotation.y=-.30;cabinGroup.add(monitor);
+    const monitor = new THREE.Group();monitor.name='CCTV monitor assembly';monitor.position.set(.86,1.57,-.78);monitor.rotation.y=-.30;cabinGroup.add(monitor);
     box(monitor,'CRT housing',.86,.59,.31,0,0,0,dark);
     box(monitor,'CRT front bezel',.81,.55,.05,0,0,.17,black);
     const monitorScreen=new THREE.Mesh(new THREE.PlaneGeometry(.73,.43),new THREE.MeshBasicMaterial({map:cctvTarget.texture}));
-    monitorScreen.position.set(0,.025,.199);monitor.add(monitorScreen);monitorScreen.name='Live CCTV';monitorScreen.userData.action='cycleCam';interactiveObjects.push(monitorScreen);
-    sign(monitor,'CCTV controls','CCTV  ·  C V B',.58,.063,-.06,-.243,.199);
+    monitorScreen.position.set(0,.025,.199);monitor.add(monitorScreen);monitorScreen.name='Live CCTV';monitorScreen.userData.action='focusWagonCam';interactiveObjects.push(monitorScreen);
+    sign(monitor,'CCTV controls','VAGONES  ·  V C B',.58,.063,-.06,-.243,.199);
     box(monitor,'CCTV power LED',.04,.027,.012,.34,-.24,.201,green);
     box(cabinGroup,'Monitor pedestal',.25,.24,.24,.86,1.16,-.76,rim);
     box(cabinGroup,'Monitor shelf',.83,.055,.40,.85,1.285,-.78,dark);
+    // The second physical monitor is a dedicated camera through the boarding
+    // door. Both feeds remain independent; clicking either opens that feed.
+    if(doorTarget){
+      const inspectionMonitor=new THREE.Group();inspectionMonitor.name='Door camera monitor';
+      inspectionMonitor.position.set(-.86,1.57,-.78);inspectionMonitor.rotation.y=.30;cabinGroup.add(inspectionMonitor);
+      box(inspectionMonitor,'Door CRT housing',.86,.59,.31,0,0,0,dark);
+      box(inspectionMonitor,'Door CRT bezel',.81,.55,.05,0,0,.17,black);
+      const screen=new THREE.Mesh(new THREE.PlaneGeometry(.73,.43),new THREE.MeshBasicMaterial({map:doorTarget.texture}));
+      screen.position.set(0,.025,.199);screen.name='Live door CCTV';screen.userData.action='focusDoorCam';inspectionMonitor.add(screen);interactiveObjects.push(screen);
+      sign(inspectionMonitor,'Door monitor label','PUERTA  ·  D',.58,.063,-.06,-.243,.199);
+      box(inspectionMonitor,'Door monitor LED',.04,.027,.012,.34,-.24,.201,green);
+      box(cabinGroup,'Door monitor pedestal',.23,.24,.24,-.86,1.16,-.76,rim);
+    }
+    const nextSwitch=box(cabinGroup,'Automatic departure button',.20,.07,.15,.76,1.075,-.39,mat(0x638f75,.48,.05));
+    nextSwitch.userData.action='nextStop';interactiveObjects.push(nextSwitch);
+    sign(cabinGroup,'Departure legend',['SIG. PARADA','N'],.27,.085,.76,1.023,-.265,0,-Math.PI/2);
     // Overhead electrical panels, switches, radio and low-glare cab lighting.
     box(cabinGroup,'Overhead equipment',1.4,.19,.34,-.35,2.105,-.94,dark);
     sign(cabinGroup,'Electrical legend','CUADRO ELÉCTRICO',.78,.09,-.56,2.09,-.758);

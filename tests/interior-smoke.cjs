@@ -19,7 +19,7 @@ class RendererStub {
   setRenderTarget(t){this.target=t;}
   render(scene,cam){
     activeScene=scene;activeCamera=cam;scene.updateMatrixWorld(true);cam.updateMatrixWorld(true);
-    renderArgs.push({target:this.target,cam,cab:scene.getObjectByName('Driver cab')?.visible,wagon:scene.getObjectByName('CCTV carriage set')?.visible});
+    renderArgs.push({target:this.target,cam,sceneName:scene.name,cab:scene.getObjectByName('Driver cab')?.visible,wagon:scene.getObjectByName('CCTV carriage set')?.visible});
     let n=0;scene.traverseVisible(o=>{if(o.isMesh||o.isSprite)n++;});this.info.render.calls=n;
   }
 }
@@ -47,6 +47,7 @@ function harness(query){
  world.window=world;
  vm.createContext(world);
  vm.runInContext(fs.readFileSync(path.join(base,'train-interior.js'),'utf8'),world,{filename:'train-interior.js'});
+ vm.runInContext(fs.readFileSync(path.join(base,'station-inspection.js'),'utf8'),world,{filename:'station-inspection.js'});
  const source=fs.readFileSync(path.join(base,'index.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
  vm.runInContext(source,world,{filename:'index.html:inline'});
  function frames(n){for(let i=0;i<n;i++){const run=raf;assert.ok(run);now+=16.6667;renderArgs=[];run(now);}}
@@ -65,11 +66,12 @@ test('Separate 3D cab and CCTV carriage with batch geometry',()=>{
  assert.ok(cab.children.some(o=>o.isInstancedMesh));assert.ok(wagon.children.some(o=>o.isInstancedMesh));
 });
 test('Lab is stationary and populates four deterministic channels',()=>{
- const s=h.snap();assert.equal(s.labMode,true);assert.equal(s.speed,0);assert.equal(s.stop,1);assert.equal(s.wagon,1);
+ const s=h.snap();assert.equal(s.labMode,true);assert.equal(s.speed,0);assert.equal(s.stop,1);assert.equal(s.phase,'lab');assert.equal(s.wagon,1);
  assert.equal(s.passengerCounts.join(','),'0,2,4,6');assert.equal(h.classes.has('lab-mode'),true);
 });
 test('Cab actually renders and CCTV pass excludes cabin',()=>{
- assert.equal(renderArgs.length,2);assert.equal(renderArgs[0].cab,false);assert.equal(renderArgs[0].wagon,true);assert.equal(renderArgs[1].cab,true);assert.equal(renderArgs[1].wagon,false);
+ assert.equal(renderArgs.length,3);assert.equal(renderArgs[0].cab,false);assert.equal(renderArgs[0].wagon,true);assert.equal(renderArgs[1].sceneName,'Door inspection set');assert.equal(renderArgs[2].cab,true);assert.equal(renderArgs[2].wagon,false);
+ assert.ok(cab.getObjectByName('Live door CCTV'));assert.ok(cab.getObjectByName('Live CCTV'));
 });
 test('Camera starts at seated driver position and viewport scales',()=>{
  assert.equal(h.snap().cameraPosition[1],1.56);assert.equal(h.snap().canvas.join(','),'1280,720');
@@ -111,10 +113,38 @@ test('Escape restores cabin view, lab cannot accidentally detach wagons',()=>{
 test('Lab remains at station after simulated driving input',()=>{
  h.key('w');h.frames(180);h.key('w','keyup');assert.equal(h.snap().speed,0);assert.equal(h.snap().stop,1);
 });
-test('Normal game starts, accelerates, brakes and opens CCTV',()=>{
- const game=harness('');game.click('startBtn');
- game.key('w');game.frames(120);game.key('w','keyup');assert.ok(parseInt(game.text('uiSpeed'))>0);
- game.key('s');game.frames(180);game.key('s','keyup');assert.equal(game.text('uiSpeed'),'0 km/h');
- game.key('v');game.frames(1);assert.equal(game.classes.has('cctv-view'),true);
+test('Door camera is independent and shows an innocent sample in lab',()=>{
+ h.key('d');h.frames(2);assert.equal(h.snap().doorView,true);assert.equal(h.snap().expanded,true);
+ assert.equal(renderArgs.length,1);assert.equal(renderArgs[0].sceneName,'Door inspection set');
+ assert.equal(h.snap().waitingCandidate[0],0);assert.equal(h.snap().waitingCandidate[2],-2.15);
+ h.key('Escape');h.frames(1);
+});
+const game=harness('?debug=route');game.click('startBtn');game.frames(1);
+test('Normal game stays still until next-stop button, no manual driving',()=>{
+ game.key('w');game.frames(120);game.key('w','keyup');assert.equal(game.snap().phase,'ready');assert.equal(game.snap().speed,0);
+ game.click('routeNext');game.frames(180);assert.equal(game.snap().phase,'travel');assert.ok(game.snap().speed>0);assert.equal(game.snap().doors,false);
+});
+test('Automatic trip stops precisely and candidate walks on the central axis',()=>{
+ game.frames(450);let q=game.snap();assert.equal(q.stop,1);assert.equal(q.speed,0);assert.equal(q.phase,'approach');assert.equal(q.waitingCandidate[0],0);
+ const z=q.waitingCandidate[2];game.frames(60);assert.ok(game.snap().waitingCandidate[2]>z);assert.equal(game.snap().waitingCandidate[0],0);
+ game.frames(360);q=game.snap();assert.equal(q.phase,'inspect');assert.equal(q.waitingCandidate[2],-2.15);assert.equal(q.doors,false);
+});
+test('No automatic boarding; admission authorizes one person and locks departure',()=>{
+ game.frames(300);assert.equal(game.snap().phase,'inspect');assert.equal(game.snap().passengerCounts.reduce((a,b)=>a+b,0),0);
+ game.click('routeAccept');game.frames(60);assert.equal(game.snap().phase,'board');assert.equal(game.snap().doors,true);
+ game.click('routeNext');game.key('x');game.frames(120);assert.equal(game.snap().accepted,1);
+ assert.equal(game.snap().passengerCounts.reduce((a,b)=>a+b,0),1);
+ assert.equal(game.snap().passengerCounts.length,4);
+ game.frames(420);assert.equal(game.snap().phase,'inspect');
+});
+test('Rejection does not raise occupancy or open boarding door',()=>{
+ game.click('routeReject');game.frames(180);assert.equal(game.snap().rejected,1);assert.equal(game.snap().doors,false);
+ assert.equal(game.snap().passengerCounts.reduce((a,b)=>a+b,0),1);
+});
+test('Advance skips the remaining queue, and camera focus remains manual',()=>{
+ const old=game.snap().pending;game.key('n');game.frames(1);assert.equal(game.snap().phase,'travel');assert.equal(game.snap().target,2);
+ assert.equal(game.snap().left,old);
+ game.key('d');game.frames(1);assert.equal(game.snap().doorView,true);assert.equal(renderArgs[0].sceneName,'Door inspection set');
+ game.key('v');game.frames(1);assert.equal(game.snap().doorView,false);assert.equal(renderArgs[0].sceneName,'');
 });
 console.log(count+' checks passed with real Three.js geometry; WebGL pixels and device FPS were not tested.');

@@ -1,66 +1,58 @@
 # PARADA 50
 
-Un juego indie de terror psicológico en primera persona. Conduce el último tren de evacuación hasta la estación 50 mientras identificas pasajeros con comportamientos o rasgos anómalos.
+Juego indie de terror psicológico en primera persona. El conductor no abandona su asiento: debe llegar a la estación 50 seleccionando a los pasajeros.
 
-## Prototipo actual — interior v0.2
+## Prototipo actual — Ruta e inspección v0.3
 
-El archivo `index.html` mantiene la conducción, estaciones, puertas, CCTV, visión térmica, pasajeros, especialistas y desacople de vagones del prototipo original de Jabreu. `train-interior.js` construye una cabina y un vagón ferroviario detallados con geometría procedural original.
+1. Pulsa **Siguiente parada**. El tren viaja automáticamente y frena exactamente en el andén.
+2. El monitor de puerta muestra un vestíbulo y una estación amplia. Los pasajeros se acercan de frente por un único corredor y esperan en la línea de inspección.
+3. **Admitir** abre las hojas para esa persona, la deja abordar y cierra las puertas. **Rechazar** mantiene las puertas cerradas y el pasajero se retira.
+4. El monitor de vagones permite vigilar a quienes ya entraron. Cada persona conserva su apariencia y rasgos habituales o anómalos.
+5. Cuando quieras, pulsa **Siguiente parada**. Los pendientes quedan atrás; no se puede partir durante el abordaje o cierre.
+6. Tras la parada 50, **Finalizar ruta** calcula el resultado y revela los posibles infiltrados.
 
-Abre el HTML junto a `train-interior.js` en un navegador compatible con WebGL o sirve la carpeta con `python -m http.server 8000`. Requiere internet para cargar Three.js r128 desde un CDN. Se recomienda teclado y ratón; el laboratorio admite arrastre táctil y botones de cámara.
+La cabina tiene dos monitores 3D independientes con botones para ampliarlos: puerta y vagones. La estación de inspección tiene un corredor de aproximación frontal, luces estables y espacio lateral. Los pasajeros son humanoides originales 3D procedurales articulados. Alteraciones como brazos largos, marcha rígida, cabeza inclinada y rodillas anómalas no sustituyen el modelo por un monstruo explícito. Algunos inocentes también tienen comportamientos inusuales. La térmica aporta una pista ambigua, no una respuesta binaria.
+
+El tren conserva cuatro vagones con seis plazas cada uno. Cuando está lleno se puede rechazar, abandonar el pendiente o gestionar el desacople del último vagón. Las consecuencias de una infiltración se manifiestan gradualmente en el recuento y el resultado final, no con ataques visibles, parpadeos, apariciones sorpresa o cortes automáticos de cámara.
+
+## Prueba
+
+[Versión de GitHub Pages](https://jabreusic.github.io/50-paradas/) (si GitHub Pages está configurado para publicar esta rama).
+
+También puedes servir la carpeta completa con `python -m http.server 8000` y abrir `index.html`. Se carga Three.js r128 desde CDN, junto a `train-interior.js` y `station-inspection.js`. Se recomienda jugar en horizontal en el móvil; todos los controles principales tienen botones táctiles.
 
 | Control | Acción |
 | --- | --- |
-| W / S | Acelerar / frenar |
-| E | Puertas |
-| T | Visión térmica |
+| N | Siguiente parada / finalizar |
+| E | Admitir al pasajero actual (solo en inspección) |
+| R | Rechazar |
+| D | Ampliar monitor de puerta / volver a cabina |
+| V | Ampliar monitor de vagones / volver a cabina |
 | C | Cambiar vagón / cámara exterior |
-| V | Ampliar CCTV / volver a cabina |
-| B | Alternar ángulo A/B en cada vagón |
-| Esc | Volver a la cabina |
-| X | Desacoplar vagón |
-| Ratón | Mirar alrededor |
+| B | Alternar perspectiva A/B del vagón |
+| T | Visión térmica |
+| X | Desacoplar último vagón |
+| Esc | Volver a cabina |
+| Ratón / arrastre táctil | Mirar alrededor |
 
-## Laboratorio de interiores
+## Laboratorio sin amenazas
 
-En el menú inicial selecciona **INSPECCIONAR TREN · SIN AMENAZAS**, o abre `index.html?lab=interior`. El laboratorio no activa el avance, el consumo de recursos, el abordaje, las amenazas ni el desacople. Los cuatro vagones de prueba contienen 0, 2, 4 y 6 pasajeros.
+Selecciona **INSPECCIONAR TREN · SIN AMENAZAS** en el menú, o abre `index.html?lab=interior`. Mantiene el tren quieto, presenta cuatro canales con 0, 2, 4 y 6 pasajeros, y una persona de muestra en la estación. Permite abrir y cerrar las puertas, observar ambos monitores y probar las cámaras sin abordar ni iniciar amenazas.
 
-- Cabina con perspectiva fija al asiento, parabrisas, consola, LCD funcional, velocímetro, interruptores, radio, asiento y monitor.
-- Interior del vagón compartido por los canales: seis asientos independientes, pasillo, vestíbulos, ventanas, puertas deslizantes, compuertas, pasamanos, agarraderas y luces.
-- Dos perspectivas CCTV distintas, señal de mayor resolución y vista ampliada.
-- Puertas derechas animadas sincronizadas con el estado del conductor; las izquierdas permanecen cerradas.
-- Iluminación interior estable, sin parpadeos de alarma ni cambio forzoso de cámara al infiltrarse una amenaza. Las mecánicas de amenaza originales aún existen en el modo normal.
-- Los objetos repetidos estáticos se agrupan con instancias de Three.js; puertas y controles conservan sus animaciones e interacciones.
+## Arquitectura y alcance
 
-**Alcance:** el escenario de vagón mostrado en CCTV se reutiliza por canal con sus ocupantes correspondientes; aún no existen cuatro vagones contiguos físicamente modelados ni modelos humanos articulados. Los pasajeros siguen siendo sprites del prototipo.
+- `train-interior.js`: cabina funcional, instrumentos, dos monitores físicos y vagón procedural.
+- `station-inspection.js`: máquina de estados de viaje/inspección, generación y animación de pasajeros, cámara frontal y estación.
+- `index.html`: entrada, estado del tren, UI táctil, audio, simulación, composición y renderizado.
+- El vagón CCTV se reutiliza por canal con sus ocupantes correspondientes. La cámara de puerta se renderiza en su propio conjunto virtual. Aún no es un tren con cuatro vagones físicamente contiguos en un único escenario.
+- Los modelos son geométricos estilizados, no personajes fotorrealistas. Pendientes: modelos y animaciones más naturales, arte ambiental, audio detallado, balance de plazas y dificultad.
 
-### Verificación técnica
-
-Pruebas de sintaxis y de geometría/estado con Three.js r128 exacto, sin WebGL:
+## Verificación técnica
 
 ```sh
 npm install --no-save three@0.128.0
+node tests/route-smoke.cjs
 node tests/interior-smoke.cjs
 ```
 
-También acepta una ruta a Three.js r128 ya descargado: `node tests/interior-smoke.cjs /ruta/three.min.js`.
-
-Las pruebas comprueban el laboratorio, las puertas, las cámaras, los pasajeros por canal, el aislamiento de render, la adaptación de resolución y la conducción básica. La inspección visual en un navegador WebGL real y el rendimiento en móviles quedan pendientes.
-
-## Dirección de diseño
-
-- El personaje permanece en la cabina; no hay exploración a pie.
-- Sin jumpscares ni sustos repentinos. La tensión nace de la observación, el sonido ambiental y la incertidumbre.
-- Las criaturas se descubren por movimientos y deformidades inquietantes, no por una apariencia monstruosa explícita desde el inicio.
-- Las anomalías físicas de un pasajero no son necesariamente prueba de una amenaza: hay inocentes heridos, nerviosos o cansados.
-- Llegar a la parada 50 es el objetivo central. No ampliar el alcance a un simulador ferroviario de mundo abierto.
-
-## Hoja de ruta
-
-1. Revisión del prototipo y laboratorio de pruebas sin tensión.
-2. Cabina y estaciones con iluminación narrativa y audio ambiental.
-3. Modelos de pasajeros articulados y biblioteca de animaciones normales/anómalas.
-4. CCTV, señales observables, decisiones y consecuencias equilibradas.
-5. Progresión aleatoria de 50 estaciones y prueba de partidas completas.
-6. Optimización, accesibilidad y pulido.
-
-La primera versión original permanece en el historial de Git. El rediseño interior no pretende dar por resueltas las mecánicas de amenaza, anomalías ni la progresión de las 50 estaciones.
+El segundo script también acepta una ruta local a Three.js r128. Las pruebas verifican la ruta de 50 estaciones, el interbloqueo de puertas y marcha, el abordaje individual, rechazo, salida anticipada, orientación de la aproximación, fidelidad del estado de los monitores y el laboratorio usando geometría Three.js real con renderer simulado. Se requiere comprobar el aspecto y los FPS en un navegador WebGL real.
