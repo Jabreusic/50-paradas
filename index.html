@@ -196,6 +196,8 @@
   <button id="viewThermal" type="button" aria-pressed="false">T · Térmica</button>
   <button id="viewLights" type="button" aria-pressed="false">Luz estable</button>
   <button id="viewDetach" type="button">Soltar vagón</button>
+  <button id="viewSample" type="button" hidden>Otro modelo</button>
+  <button id="viewWalk" type="button" aria-pressed="false" hidden>Probar marcha</button>
   <button id="viewExitLab" type="button" hidden>Salir del lab</button>
 </div>
 <div id="scanlines"></div>
@@ -247,8 +249,8 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="train-interior.js?v=04"></script>
-<script src="station-inspection.js?v=04"></script>
+<script src="train-interior.js?v=05"></script>
+<script src="station-inspection.js?v=05"></script>
 <script>
 (() => {
   // =========================================================
@@ -581,6 +583,7 @@
       { id: 4, capacity: 6, passengers: [], hasMonster: false }
     ],
     labDoorSample: null,
+    humanLab:false, sampleIndex:0, sampleWalking:false,
     lostPassengers: 0,
     mouseX: 0,
     mouseY: 0,
@@ -757,7 +760,7 @@
     const wagon = state.wagons[state.camIndex];
     return 'VAGÓN ' + String(wagon?.id || 0).padStart(2,'0') + ' · CÁMARA ' + (state.cctvAngle ? 'B' : 'A');
   }
-  function viewLabel(){return state.activeView==='door'?'PUERTA · INSPECCIÓN':cameraLabel();}
+  function viewLabel(){return state.activeView==='door'?(state.humanLab?'MODELO '+(state.sampleIndex+1)+' / 6 · PRUEBA':'PUERTA · INSPECCIÓN'):cameraLabel();}
   function syncViewControls() {
     document.body.classList.toggle('cctv-view',state.cctvFullscreen);
     document.getElementById('viewToggle').setAttribute('aria-pressed',String(state.cctvFullscreen&&state.activeView==='wagon'));
@@ -768,6 +771,8 @@
     document.getElementById('viewThermal').setAttribute('aria-pressed',String(state.thermalOn));
     document.getElementById('viewLights').setAttribute('aria-pressed',String(!doorRig.getFlicker()));
     document.getElementById('viewLights').textContent=doorRig.getFlicker()?'Luz estable':'Luz inestable';
+    document.getElementById('viewWalk').setAttribute('aria-pressed',String(state.sampleWalking));
+    document.getElementById('viewWalk').textContent=state.sampleWalking?'Detener marcha':'Probar marcha';
     document.getElementById('cameraHeader').textContent=viewLabel();
   }
   function focusView(type) {
@@ -805,6 +810,8 @@
   document.getElementById('routeNext').addEventListener('click',nextStop);
   document.getElementById('routeClose').addEventListener('click',closeDoors);
   document.getElementById('viewLights').addEventListener('click',()=>{doorRig.setFlicker(!doorRig.getFlicker());syncViewControls();});
+  document.getElementById('viewSample').addEventListener('click',()=>{if(state.humanLab){state.sampleIndex=(state.sampleIndex+1)%6;setHumanSample();syncViewControls();}});
+  document.getElementById('viewWalk').addEventListener('click',()=>{if(state.humanLab){state.sampleWalking=!state.sampleWalking;syncViewControls();}});
   document.getElementById('viewExitLab').addEventListener('click',()=>{ const url=new URL(location.href);url.searchParams.delete('lab');location.assign(url.href); });
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
@@ -878,10 +885,26 @@
     playTone(220, 'triangle', 0.4, 0.08, 330);
   });
 
-  function startInteriorLab() {
+  function setHumanSample(){
+    const i=state.sampleIndex;
+    const settings=[
+      {gait:'normal',height:1,skin:0xb18a70,coat:0x53636d,hairStyle:0},
+      {gait:'normal',height:.95,skin:0x79533e,coat:0x74614c,hairStyle:3},
+      {gait:'normal',height:1.08,skin:0xd2ac90,coat:0x414d43,hairStyle:2,role:'worker'},
+      {gait:'limp',height:.98,skin:0x976c51,coat:0x605653,hairStyle:1},
+      {gait:'longArms',height:1.13,skin:0x807a6f,coat:0x363b37,hairStyle:0,isMimic:true},
+      {gait:'reverseKnee',height:1.08,skin:0xab9886,coat:0x5b5054,hairStyle:2,isMimic:true}
+    ];
+    const sample={id:'human-preview-'+i,role:'civilian',heat:.75,hair:0x332b28,trousers:0x3a4144,...settings[i]};
+    state.labDoorSample={atStation:true,stop:1,current:sample,speed:0,get doorOpen(){return state.doorsOpen;},
+      pose:()=>({x:0,z:-1.85,walk:state.sampleWalking?.90:0,yaw:0,velocity:state.sampleWalking?1.55:0})};
+    logMsg('Modelo '+(i+1)+' de 6 · '+(i>=4?'Anatomía anómala':i===3?'Marcha asimétrica':'Persona')+' · prueba de marcha en el sitio.');
+  }
+  function startInteriorLab(mode) {
     if (state.started) return;
     state.started=true;
     state.labMode=true;
+    state.humanLab=mode==='humanos';
     state.distanceToStop=0;
     stationGroup.position.z=0;
     state.wagons.forEach((w,i)=>{
@@ -903,10 +926,15 @@
     refreshCCTV();
     syncViewControls();
     syncRouteControls();
-    logMsg('Laboratorio: prueba ambos monitores, gira la cabina y abre las puertas de muestra.');
+    if(state.humanLab){
+      state.doorsOpen=true;state.activeView='door';state.cctvFullscreen=true;doorRig.setFlicker(false);
+      document.getElementById('viewSample').hidden=false;document.getElementById('viewWalk').hidden=false;
+      setHumanSample();syncRouteControls();syncViewControls();
+    }else logMsg('Laboratorio: prueba ambos monitores, gira la cabina y abre las puertas de muestra.');
   }
   document.getElementById('interiorLabBtn').addEventListener('click',startInteriorLab);
-  if(new URLSearchParams(location.search).get('lab')==='interior') startInteriorLab();
+  const labRequest=new URLSearchParams(location.search).get('lab');
+  if(labRequest==='interior'||labRequest==='humanos') startInteriorLab(labRequest);
 
   function endGame(victory) {
     state.gameOver = true;
@@ -1101,10 +1129,10 @@
   }
 
   const debugMode=new URLSearchParams(location.search);
-  if (debugMode.get('lab') === 'interior'||debugMode.get('debug')==='route') {
+  if (['interior','humanos'].includes(debugMode.get('lab'))||debugMode.get('debug')==='route') {
     window.PARADA50_INTERIOR_LAB = {
       snapshot: () => ({
-        labMode:state.labMode, phase:state.labMode?'lab':route.phase,
+        labMode:state.labMode, humanLab:state.humanLab, sampleIndex:state.sampleIndex, sampleWalking:state.sampleWalking, phase:state.labMode?'lab':route.phase,
         pending:route.pending, target:route.target, stationTime:route.stationElapsed,
         actors:doorRig.getActorPositions(), flicker:doorRig.getFlicker(), doorLightLevels:doorRig.getLightLevels(),
         waitingCandidate:doorRig.getCandidate()?.position.toArray()||null,

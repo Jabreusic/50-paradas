@@ -155,4 +155,13 @@ test('Distant fixtures vary while nearest light remains stable; optional steady 
  light.click('viewLights');light.frames(1);let steady=light.snap().doorLightLevels;light.frames(150);
  assert.equal(light.snap().flicker,false);assert.equal(light.snap().doorLightLevels.join(','),steady.join(','));
 });
+test('Human lab displays six harmless static comparison samples and optional walking',()=>{
+ const demo=harness('?lab=humanos');demo.frames(120);let s=demo.snap();
+ assert.equal(s.humanLab,true);assert.equal(s.doorView,true);assert.equal(s.expanded,true);
+ assert.equal(s.flicker,false);assert.equal(s.actors.length,1);assert.equal(s.stop,1);
+ demo.click('viewWalk');demo.frames(60);assert.equal(demo.snap().sampleWalking,true);
+ for(let i=1;i<=5;i++){demo.click('viewSample');demo.frames(2);assert.equal(demo.snap().sampleIndex,i);assert.equal(demo.snap().actors.length,1);}
+ demo.click('viewSample');demo.frames(2);assert.equal(demo.snap().sampleIndex,0);
+ demo.click('viewWalk');demo.frames(2);assert.equal(demo.snap().sampleWalking,false);assert.equal(demo.snap().accepted,0);
+});
 console.log(count+' checks passed with real Three.js geometry; WebGL pixels and device FPS were not tested.');

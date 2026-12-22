@@ -2,7 +2,7 @@
 
 Juego indie de terror psicológico en primera persona. El conductor no abandona su asiento: debe alcanzar la estación 50 y rescatar personas sin permitir que las amenazas entren al tren.
 
-## Prototipo actual — La llegada v0.4
+## Prototipo actual — Humanización v0.5
 
 1. Pulsa **Siguiente parada**. El tren viaja automáticamente y frena exactamente en el andén.
 2. Las puertas se abren automáticamente al llegar. Entre tres y cinco personas se acercan de frente por el vestíbulo, con una figura que parte desde la oscuridad del fondo.
@@ -13,7 +13,7 @@ Juego indie de terror psicológico en primera persona. El conductor no abandona 
 
 La cabina conserva dos monitores 3D independientes con botones para ampliarlos: puerta y vagones. La estación presenta un corredor frontal amplio con mosaicos sucios, paredes con humedad, tuberías oxidadas, bancos gastados, charcos, restos y una entrada oscura al fondo. Las luces lejanas pierden intensidad irregular y gradualmente; la zona de entrada mantiene luz estable. El botón **Luz estable** elimina las variaciones ambientales; se respeta la preferencia del navegador de reducir movimiento. No hay jumpscares, cortes automáticos de cámara ni flashes violentos.
 
-Los pasajeros son humanoides originales 3D procedurales articulados. Algunas personas inocentes también caminan de manera inusual. La térmica aporta una pista ambigua, no una respuesta binaria. La figura acorta la distancia respecto al grupo a medida que avanza la ruta.
+Los pasajeros son humanos y humanoides originales 3D procedurales articulados: cuerpos de proporciones diferenciadas, siluetas de cráneo y rostro esculpidas, manos, ropa con tejido, cuatro mallas continuas con skinning, marcha con cinemática inversa de rodillas y tobillos, compensación de pelvis y postura sentada. La identidad de cada actor es determinista entre la cámara de puerta y la del vagón. Algunas personas inocentes también caminan de manera inusual. La térmica aporta una pista ambigua, no una respuesta binaria. La figura acorta la distancia respecto al grupo a medida que avanza la ruta.
 
 Se conservan cuatro vagones con seis plazas cada uno. Cuando las plazas se agotan, las personas esperan fuera, pero una amenaza aún puede entrar de pie. Las consecuencias de una infiltración se manifiestan gradualmente en el recuento y el resultado final, sin ataques visibles. El balance de capacidad y el ritmo de la ruta completa son provisionales.
 
@@ -41,13 +41,25 @@ También puedes servir la carpeta completa con `python -m http.server 8000` y ab
 
 Selecciona **INSPECCIONAR TREN · SIN AMENAZAS** en el menú, o abre `index.html?lab=interior`. Mantiene el tren quieto, presenta cuatro canales con 0, 2, 4 y 6 pasajeros, y una persona de muestra en la estación. Permite abrir y cerrar las puertas, observar ambos monitores y probar las cámaras sin abordar ni iniciar amenazas.
 
+### Laboratorio de humanos y humanoides
+
+Abre [el laboratorio de modelos](https://jabreusic.github.io/50-paradas/?lab=humanos&v=05). Permite comparar seis muestras con luz estable: tres humanos, una marcha asimétrica y dos anomalías ya existentes. Alterna **Otro modelo** y **Probar marcha** (animación en el sitio). No hay amenazas, abordajes, persecuciones ni progreso de la ruta.
+
+## En espera — no implementado
+
+- Grupos de pasajeros compuestos enteramente por monstruos.
+- Criaturas que parecen humanas a distancia y revelan su identidad conforme se acercan.
+- Animaciones de enfado y golpes contra las puertas después del cierre.
+
+Estas tres ideas permanecen en espera; en v0.5 únicamente se modifica representación y movimiento de los modelos existentes y el laboratorio. Sin jumpscares.
+
 ## Arquitectura y alcance
 
 - `train-interior.js`: cabina funcional, instrumentos, dos monitores físicos y vagón procedural.
 - `station-inspection.js`: máquina de estados de viaje, apertura, abordaje y cierre, generación y animación de pasajeros, cámara frontal y estación.
 - `index.html`: entrada, estado del tren, UI táctil, audio, simulación, composición y renderizado.
 - El vagón CCTV se reutiliza por canal con sus ocupantes correspondientes. La cámara de puerta se renderiza en su propio conjunto virtual. Aún no es un tren con cuatro vagones físicamente contiguos en un único escenario.
-- Los modelos son geométricos estilizados, no personajes fotorrealistas. Pendientes: modelos y animaciones más naturales, audio detallado, balance de plazas y dificultad.
+- Los modelos siguen siendo procedurales estilizados con mayor detalle anatómico, no escaneos fotorrealistas. Pendientes: pulido visual en móviles, captura de movimiento y modelos texturizados avanzados si se desea fotorealismo, audio detallado, balance de plazas y dificultad.
 
 ## Verificación técnica
 
@@ -55,6 +67,7 @@ Selecciona **INSPECCIONAR TREN · SIN AMENAZAS** en el menú, o abre `index.html
 npm install --no-save three@0.128.0
 node tests/route-smoke.cjs
 node tests/interior-smoke.cjs
+node tests/humanoid-smoke.cjs
 ```
 
-El segundo script también acepta una ruta local a Three.js r128. Las pruebas verifican la ruta de 50 estaciones, el interbloqueo de puertas y marcha, el abordaje simultáneo, cierre manual temprano y tardío, ingreso de la figura, orientación de la aproximación y luces estables, fidelidad del estado de los monitores y el laboratorio usando geometría Three.js real con renderer simulado. Se requiere comprobar el aspecto y los FPS en un navegador WebGL real.
+Los dos scripts de geometría también aceptan una ruta local a Three.js r128. Las pruebas verifican la ruta de 50 estaciones, el interbloqueo de puertas y marcha, el abordaje simultáneo, cierre manual temprano y tardío, ingreso de la figura, orientación de la aproximación y luces estables, fidelidad del estado de los monitores y el laboratorio usando geometría Three.js real con renderer simulado. Se requiere comprobar el aspecto y los FPS en un navegador WebGL real.
