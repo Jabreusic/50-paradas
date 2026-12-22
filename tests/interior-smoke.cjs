@@ -173,7 +173,7 @@ test('Default gameplay starts traveling immediately and locks into door-only mod
  auto.frames(1);assert.equal(auto.snap().doorView,true);assert.equal(auto.snap().expanded,true);assert.equal(auto.snap().target,1);
 });
 test('Tunnel scrolls and the first station slides into frame before the doors open',()=>{
- auto.frames(160);const a=auto.snap();assert.ok(a.travel.tunnelScroll>0);assert.equal(a.doors,false);assert.ok(a.shake>0);assert.ok(Number.isFinite(a.doorCamera[0]));
+ auto.frames(120);const a=auto.snap();assert.ok(a.travel.tunnelScroll>0);assert.equal(a.doors,false);assert.ok(a.shake>0);assert.ok(Number.isFinite(a.doorCamera[0]));
  auto.frames(60);const b=auto.snap();assert.equal(b.travel.visible,true);assert.ok(b.travel.offset<0);assert.equal(b.doors,false);
  auto.frames(140);const c=auto.snap();assert.equal(c.stop,1);assert.equal(c.phase,'open');assert.equal(c.travel.offset,0);assert.ok(c.actors.length>=3);
 });
@@ -182,9 +182,9 @@ test('UV button lights the actual door scene; mode changes and restores without 
  assert.ok(activeScene.getObjectByName('Ultraviolet inspection beam').intensity>0);
  assert.ok(auto.text('routeUV').includes('ON'));assert.equal(auto.snap().doorView,true);
  auto.frames(450);assert.equal(auto.snap().uv.on,false);assert.equal(auto.snap().uv.locked,true);
- assert.ok(auto.snap().uv.charge<20);assert.ok(auto.text('routeUV').includes('RECARGA'));
+ assert.ok(auto.snap().uv.charge<35);assert.ok(auto.text('routeUV').includes('RECARGA'));
  auto.key('u');auto.frames(1);assert.equal(auto.snap().uv.on,false);
- auto.frames(110);assert.equal(auto.snap().uv.locked,false);assert.ok(auto.snap().uv.charge>=20);
+ auto.frames(110);assert.equal(auto.snap().uv.locked,false);assert.ok(auto.snap().uv.charge>=35);
  auto.key('u');auto.frames(1);assert.equal(auto.snap().uv.on,true);
  auto.key('u');auto.frames(1);assert.equal(auto.snap().uv.on,false);
  assert.equal(activeScene.getObjectByName('Ultraviolet inspection beam').intensity,0);

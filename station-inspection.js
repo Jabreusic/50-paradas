@@ -45,7 +45,7 @@
   }
   // The order changes every run, but all five scenarios are guaranteed.
   function makeStationPlan(maxStops=50,random=Math.random){
-    const bag=['safe','safe','mixed','mixed','mixed','false','false','rush','rush','infested'];
+    const bag=['safe','trust','mixed','mixed','false','rush','empty','late-civilian','late-monster','infested'];
     const plan=[];
     while(plan.length<maxStops){
       const cycle=bag.slice();
@@ -60,43 +60,66 @@
   }
   function scenarioPassengers(stop,kind,random=Math.random){
     const crowd=createPassengers(stop,random).map(p=>({...p}));
-    let humans=kind==='safe'?crowd.length:kind==='false'||kind==='infested'?0:1+Math.floor(random()*(crowd.length-1));
+    if(kind==='empty')return [];
+    if(kind==='late-civilian'||kind==='late-monster'){
+      // The platform reads empty: one runner comes out of the dark passage.
+      const mimic=kind==='late-monster';
+      return [{...crowd[0],isMimic:mimic,isPursuer:false,running:true,protest:false,
+        etaOverride:mimic?6.0:6.6,startZOverride:-16.5,
+        gait:mimic?'longArms':'normal',reveal:mimic?'progressive':undefined,
+        heat:mimic?.5:.8,uvSignal:mimic?.85:.12}];
+    }
+    let humans=kind==='safe'||kind==='trust'?crowd.length:kind==='false'||kind==='infested'?0:1+Math.floor(random()*(crowd.length-1));
     if(kind==='rush'){
       const variant=random();if(variant<.28)humans=crowd.length;else if(variant>.78)humans=0;
     }
     if(kind==='infested'){
       while(crowd.length<8){const i=crowd.length;crowd.push({...crowd[i%3],id:stop+'-inf-'+i,modelIndex:(stop+i)%6});}
     }
-    return crowd.map((p,i)=>{
+    const people=crowd.map((p,i)=>{
       const mimic=i>=humans;
       const reveal=kind==='infested'?'visible':mimic?['progressive','subtle','visible'][Math.floor(random()*3)]:undefined;
       return {...p,isMimic:mimic,isPursuer:false,gait:mimic?['longArms','stiffArms','headTilt','reverseKnee','normal'][Math.floor(random()*5)]:random()<.18?'limp':'normal',
         reveal,protest:!mimic&&random()<.12,running:kind==='rush',heat:mimic?.42+random()*.38:.55+random()*.40,
         uvSignal:mimic?.72+random()*.28:.06+random()*.14};
     });
+    if(kind==='trust'){
+      // Only civilians in sight. The fast one comes behind them, after they
+      // board: relaxing at the door is exactly what it is counting on.
+      people.push({...crowd[0],id:stop+'-trust-tail',isMimic:true,isPursuer:false,
+        running:true,protest:false,startZOverride:-16.5,gait:'longArms',
+        reveal:'progressive',heat:.55,uvSignal:.85,modelIndex:(stop+3)%6});
+    }
+    return people;
   }
   // Shared battery model, independent from the render loop and from wagons.
   class UVBattery {
     constructor(){this.charge=100;this.active=false;this.locked=false;this.delay=0;}
-    off(){if(this.active){this.active=false;this.delay=.65;}}
+    off(){if(this.active){this.active=false;this.delay=1.1;}}
     toggle(){
       if(this.active){this.off();return true;}
-      if(this.locked||this.charge<8)return false;
+      if(this.locked||this.charge<12)return false;
       this.active=true;this.delay=0;return true;
+    }
+    spend(amount){
+      if(this.charge<amount)return false;
+      this.charge-=amount;this.active=false;this.delay=1.1;
+      if(this.charge<35)this.locked=true;
+      return true;
     }
     tick(dt){
       if(!Number.isFinite(dt)||dt<=0)return false;
       if(this.active){
-        const used=dt*15;
+        const used=dt*24;
         if(used>=this.charge){
-          const remaining=dt-this.charge/15;this.charge=0;this.active=false;this.locked=true;this.delay=.65;
+          const remaining=dt-this.charge/24;this.charge=0;this.active=false;this.locked=true;this.delay=1.1;
           if(remaining>0)this.tick(remaining);return true;
         }
         this.charge-=used;return false;
       }
       const wait=Math.min(dt,this.delay);this.delay-=wait;
-      this.charge=Math.min(100,this.charge+18*(dt-wait));
-      if(this.charge>=20)this.locked=false;
+      this.charge=Math.min(100,this.charge+11*(dt-wait));
+      if(this.charge>=35)this.locked=false;
       return false;
     }
   }
@@ -146,7 +169,7 @@
       if(this.automatic&&this.phase==='travel'&&this.stationVisible)return -16*(1-smooth(clamp(1-(this.duration-this.elapsed)/1.55,0,1)));
       return 0;
     }
-    get pending(){return this.actors.filter(a=>a.status==='approach'||a.status==='waiting').length;}
+    get pending(){return this.actors.filter(a=>a.status==='approach'||a.status==='waiting'||a.status==='exiting').length;}
     get canClose(){return this.phase==='opening'||this.phase==='open';}
     get canDepart(){return this.phase==='ready'||this.phase==='sealed';}
     get doorOpen(){return this.doorFraction>.015;}
@@ -164,9 +187,9 @@
         this.kind=this.manifest[this.target-1].kind;this.stationElapsed=0;
         this.prepareAutomatic(this.target);
       }
-      this.begin('travel',this.automatic?4.1+(this.target%3)*.38:8.8+(this.target%3)*.65);
+      this.begin('travel',this.automatic?3.4+(this.target%3)*.30:8.8+(this.target%3)*.65);
       if(this.automatic){
-        this.transit={entry:previousSpeed,cruise:14.2+(this.target%3)*.45,exit:this.kind==='infested'?11:0};
+        this.transit={entry:previousSpeed,cruise:19.5+(this.target%3)*.7,exit:this.kind==='infested'?15:0};
         this.totalDistance=transitProfile(1,this.transit.entry,this.transit.cruise,this.transit.exit).distance*this.duration;
         this.distance=this.totalDistance;this.speed=previousSpeed;
       }
@@ -175,10 +198,14 @@
     prepareAutomatic(stop){
       const kind=this.kind,people=this.manifest[stop-1].people.map(p=>({...p}));
       const lanes=[-.43,.66,-.89,.91,0,-1.7,1.7,-2.4];
+      const etas=people.map((data,i)=>data.etaOverride??
+        (kind==='trust'&&data.isMimic?null:
+          (kind==='rush'?2.35:4.15)+i*(kind==='rush'?.72:1.02)+((stop*13+i*7)%11)*.021));
+      if(kind==='trust'&&etas.length>1)etas[etas.length-1]=etas[etas.length-2]+.95;
       this.actors=people.map((data,i)=>({
-        data,startZ:kind==='infested'?-3.2-Math.floor(i/3)*1.8:-9.3-i*(kind==='rush'?2.55:.95),
+        data,startZ:data.startZOverride??(kind==='infested'?-3.2-Math.floor(i/3)*1.8:-9.3-i*(kind==='rush'?2.55:.95)),
         startX:kind==='infested'?[-1.6,0,1.6][i%3]+(Math.floor(i/3)%2?.55:0):lanes[i%lanes.length],
-        eta:(kind==='rush'?2.66:4.6)+i*(kind==='rush'?.85:1.18)+((stop*13+i*7)%11)*.021,
+        eta:etas[i],
         status:'approach',index:i,enteredAt:null
       }));
       // Rush groups start farther apart in time, leaving a physical closing window.
@@ -188,7 +215,7 @@
       if(this.automatic){
         this.stationVisits.push({stop:this.stop,kind:this.kind});
         if(this.kind==='infested'){
-          this.skipped++;this.speed=11;this.begin('passing',2.35);this.events.push({type:'skipped',stop:this.stop});this.recordReport(true);return;
+          this.skipped++;this.speed=15;this.begin('passing',2.0);this.events.push({type:'skipped',stop:this.stop});this.recordReport(true);return;
         }
         this.events.push({type:'arrived',stop:this.stop,total:this.actors.length});this.begin('opening',OPEN_TIME);return;
       }
@@ -215,7 +242,7 @@
       const boarded=a=>a.status==='entering'||a.status==='aboard';
       const rescued=humans.filter(boarded).length;
       const abandoned=humans.length-rescued;
-      const infiltrators=this.actors.filter(a=>a.data.isMimic&&boarded(a)).length;
+      const infiltrators=this.actors.filter(a=>a.data.isMimic&&!a.data.expelled&&boarded(a)).length;
       const report={stop:this.stop,rescued,abandoned,skipped,boarded:rescued+infiltrators,infiltrators};
       this.reports.push(report);this.lastReport=report;this.rescued+=rescued;this.left+=abandoned;this.infiltrated+=infiltrators;
       this.events.push({type:'stationReport',report});return report;
@@ -229,11 +256,22 @@
       const lastMonster=outside.length>0&&outside.every(p=>p.data.isMimic)?candidates[0]:null;
       this.departureStrike=null;
       if(lastMonster){
-        const reach=clamp(Math.hypot(lastMonster.x,lastMonster.z+.66)/5.8,.16,2.6);
+        const reach=clamp(Math.hypot(lastMonster.x,lastMonster.z+.66)/7.2,.14,2.2);
         this.departureStrike={id:lastMonster.data.id,x:lastMonster.x,z:lastMonster.z,reach,hitAt:reach+.23,hit:false};
       }
       this.speed=.75;this.begin('departing',this.departureStrike?Math.max(1.25,this.departureStrike.hitAt+.42):1.15);
       this.events.push({type:'pullingAway',stop:this.stop});
+    }
+    // UV purge: an infiltrator driven out of the carriage flees onto the
+    // platform, then tries to come back in. Close the door on it.
+    addExpelled(data){
+      if(!this.atStation||this.phase==='sealed'||this.phase==='closing')return null;
+      const actor={data:{...data,isMimic:true,running:true,expelled:true},
+        startX:1.9,startZ:-4.6,eta:Infinity,status:'exiting',
+        index:this.actors.length,enteredAt:null,exitAt:this.stationElapsed};
+      this.actors.push(actor);
+      this.events.push({type:'expelled',candidate:actor.data});
+      return actor;
     }
     close(){
       if(!this.canClose)return false;
@@ -251,7 +289,7 @@
         if(this.phase==='departing'||this.phase==='passing'){
           this.elapsed+=step;
           if(this.phase==='departing'){
-            this.speed=.75+10.5*clamp(this.elapsed/this.duration,0,1);
+            this.speed=.75+15*clamp(this.elapsed/this.duration,0,1);
             const k=this.departureStrike;
             if(k&&!k.hit&&this.elapsed+1e-8>=k.hitAt){
               k.hit=true;this.knocks++;this.events.push({type:'doorImpact',id:k.id,escape:true});
@@ -291,6 +329,13 @@
         // Crossing is evaluated at the visible gate, with a real closing delay.
         // The pursuer can stand in the vestibule even when every seat is occupied.
         for(const actor of this.actors){
+          if(actor.status==='exiting'){
+            if(this.stationElapsed-actor.exitAt>=1.1){
+              actor.status='approach';actor.approachFrom=this.stationElapsed;
+              actor.eta=this.stationElapsed+2.3;actor.startX=1.9;actor.startZ=-4.6;
+            }
+            continue;
+          }
           if(actor.status==='entering'&&this.stationElapsed-actor.enteredAt>=1.35){actor.status='aboard';continue;}
           if(actor.status!=='approach'||this.stationElapsed+1e-8<actor.eta)continue;
           if(this.doorFraction>=PASSABLE_FRACTION&&(seats>0||actor.data.isPursuer)){
@@ -330,8 +375,13 @@
       }
       return this.actors.filter(a=>a.status!=='aboard').map(a=>{
         let x,z,walk=0,yaw=0;
-        if(a.status==='approach'){
-          const t=clamp(this.stationElapsed/a.eta,0,1);
+        if(a.status==='exiting'){
+          const t=smooth(clamp((this.stationElapsed-a.exitAt)/1.1,0,1));
+          x=lerp(.25,1.9,t);z=lerp(.9,-4.6,t);walk=1;yaw=Math.PI;
+        }else if(a.status==='approach'){
+          const t=a.approachFrom!=null?
+            clamp((this.stationElapsed-a.approachFrom)/Math.max(.01,a.eta-a.approachFrom),0,1):
+            clamp(this.stationElapsed/a.eta,0,1);
           x=lerp(a.startX,a.data.isPursuer?0:(a.index%2===0?-.13:.13),smooth(t));
           z=lerp(a.startZ,-.37,t);
           walk=.96;
@@ -695,8 +745,8 @@
   }
 
   function buildCamera(THREE,aspect){
-    const scene=new THREE.Scene();scene.name='Door inspection set';scene.background=new THREE.Color(0x101517);
-    scene.fog=new THREE.FogExp2(0x101517,.043);
+    const scene=new THREE.Scene();scene.name='Door inspection set';scene.background=new THREE.Color(0x0b0f11);
+    scene.fog=new THREE.FogExp2(0x0b0f11,.048);
     const camera=new THREE.PerspectiveCamera(63,aspect,.07,43);
     camera.position.set(0,1.43,1.22);camera.lookAt(0,1.04,-6.0);
     const baseCameraPosition=camera.position.clone(),baseCameraRotation=camera.quaternion.clone();
@@ -881,11 +931,11 @@
     let stationNumber=-1,doorFraction=0,lightingTime=0,tunnelScroll=0,uvLevel=0,platformOffset=0;
     let flicker=!reducedMotion;
     const lightProfiles=[
-      {color:0xb7d5c7,near:1.02,far:.75,ambient:.19},
-      {color:0xd6c6a0,near:.84,far:.64,ambient:.17},
-      {color:0x9fb9d9,near:.96,far:.52,ambient:.16},
-      {color:0xb5c9b3,near:1.14,far:.78,ambient:.22},
-      {color:0xc9b2af,near:.78,far:.59,ambient:.17}
+      {color:0xb7d5c7,near:.80,far:.58,ambient:.14},
+      {color:0xd6c6a0,near:.66,far:.50,ambient:.13},
+      {color:0x9fb9d9,near:.75,far:.41,ambient:.12},
+      {color:0xb5c9b3,near:.89,far:.61,ambient:.17},
+      {color:0xc9b2af,near:.61,far:.46,ambient:.13}
     ];
     let profile=lightProfiles[0];
     const actors=new Map();
@@ -905,9 +955,9 @@
       uvGlass.color.setHex(uvOn?0x9678ff:0x232039);
       const tense=!!route.automatic;
       ambient.intensity=uvOn?.10:tense?profile.ambient:.30;
-      cabinLight.intensity=uvOn?.20:tense?.55:.72;
+      cabinLight.intensity=uvOn?.16:tense?.44:.72;
       inspectionLight.intensity=uvOn?.25:tense?profile.near:1.3;
-      if(tense)scene.fog.density=uvOn?.052:.057;
+      if(tense)scene.fog.density=uvOn?.058:.064;
       // Stationary camera has no artificial idle shaking. Rail vibration is
       // speed dependent, and discrete bumps decay smoothly after a physical event.
       if(tense&&!reducedMotion){
@@ -916,10 +966,12 @@
           if(route.phase==='departing')impulse(.40);
           if(route.phase==='passing')impulse(.19);
         }
-        const speed=Math.max(0,route.speed||0),rolling=clamp(speed/14,0,1);
+        const speed=Math.max(0,route.speed||0),rolling=clamp(speed/19,0,1);
+        const targetFov=63+rolling*7;
+        if(Math.abs(camera.fov-targetFov)>.05){camera.fov+=(targetFov-camera.fov)*.08;camera.updateProjectionMatrix();}
         const acceleration=dt>0?Math.min(1,Math.abs(speed-previousSpeed)/dt/16):0;
         shakeEnergy*=Math.exp(-dt*5.4);
-        const amount=rolling*.12+acceleration*.05+shakeEnergy;
+        const amount=rolling*.16+acceleration*.06+shakeEnergy;
         shakeValue=amount;
         const t=lightingTime;
         camera.position.copy(baseCameraPosition);
@@ -962,7 +1014,7 @@
       }
       doorFraction=Number.isFinite(route.doorFraction)?route.doorFraction:lerp(doorFraction,route.doorOpen?1:0,Math.min(1,dt*5.8));
       const impactAge=route.phase==='departing'&&route.departureStrike?.hit?route.elapsed-route.departureStrike.hitAt:Infinity;
-      const vibration=impactAge>=0&&impactAge<.25?Math.sin(impactAge*74)*.022*Math.exp(-impactAge*12):0;
+      const vibration=impactAge>=0&&impactAge<.45?Math.sin(impactAge*74)*.045*Math.exp(-impactAge*8):0;
       leaves.forEach(({g,s})=>{g.position.x=s*(.56+.98*doorFraction);g.position.z=vibration;});
 
     }

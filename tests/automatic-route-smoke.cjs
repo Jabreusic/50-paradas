@@ -4,7 +4,7 @@ const {Route,makeStationPlan,scenarioPassengers}=require('../station-inspection'
 let seed=43878;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
 const plan=makeStationPlan(50,random);
 assert.equal(plan.length,50);assert.equal(plan[0],'safe');assert.notEqual(plan[49],'infested');
-for(const kind of ['safe','mixed','false','rush','infested'])assert.ok(plan.includes(kind));
+for(const kind of ['safe','trust','mixed','false','rush','empty','late-civilian','late-monster','infested'])assert.ok(plan.includes(kind),kind);
 assert.equal(plan.filter(k=>k==='infested').length,5);
 for(let i=0;i<500;i++){
  const safe=scenarioPassengers(i+1,'safe',random);assert.ok(safe.every(p=>!p.isMimic));
@@ -14,7 +14,7 @@ for(let i=0;i<500;i++){
  let seen=false;for(const p of rushing){if(p.isMimic)seen=true;else assert.equal(seen,false);}
  const infestation=scenarioPassengers(i+1,'infested',random);assert.equal(infestation.length,8);assert.ok(infestation.every(p=>p.isMimic));
 }
-console.log('PASS 50-stop plan and 2,500 generated groups contain the five required scenarios');
+console.log('PASS 50-stop plan and 2,500 generated groups contain the required scenarios');
 const test=new Route({automatic:true,plan:['mixed','infested','safe'],maxStops:3,random});
 assert.ok(test.next());let firstEvents=test.tick(test.duration);
 assert.equal(test.phase,'opening');assert.equal(test.stop,1);

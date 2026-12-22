@@ -181,11 +181,13 @@
       body.cctv-view #viewControls{bottom:112px;gap:3px;padding:3px;}
       body.cctv-view #viewControls button{font-size:10px;min-height:32px;}
     }
-    #routeUV{display:none;}
+    #routeUV,#routePurge{display:none;}
     body.door-only #viewControls,body.door-only #cameraHeader,body.door-only #portraitHint,body.door-only #routeNext{display:none!important;}
     body.door-only #routeUV{display:block;background:#292242;border-color:#8872be;color:#e5d9ff;}
+    body.door-only #routePurge{display:block;background:#3a2430;border-color:#b17a8c;color:#ffe3ec;}
+    body.door-only #routePurge:disabled{opacity:.45;}
     body.door-only #routeUV[aria-pressed="true"]{background:#6c4bb1;color:#fff;border-color:#cbb0ff;}
-    body.door-only #routeButtons{grid-template-columns:1.65fr 1fr;}
+    body.door-only #routeButtons{grid-template-columns:1.35fr .85fr .85fr;}
     body.door-only #hud .panel:first-child>div:nth-child(2),
     body.door-only #hud .panel:first-child>div:nth-child(4),
     body.door-only #hud .legacy-census{display:none;}
@@ -248,6 +250,7 @@
     <button id="routeClose" type="button" disabled>Cerrar puerta [E]</button>
     <button id="routeNext" type="button">Siguiente parada [N]</button>
     <button id="routeUV" type="button" aria-pressed="false">LUZ UV</button>
+    <button id="routePurge" type="button" disabled>PURGA UV</button>
   </div>
   <div id="uiLog" role="status">El tren partirá automáticamente.</div>
 </div>
@@ -288,7 +291,8 @@
     Rescata a los supervivientes de la última ruta de evacuación.<br><br>
     El tren viaja y abre las puertas automáticamente. Observa a quienes se acercan y utiliza la <b>luz UV</b> para detectar señales anómalas a corta distancia.<br>
     Pulsa <b>Cerrar puerta</b> cuando debas impedir que algo entre. El tren partirá inmediatamente.<br>
-    Algunas estaciones son demasiado peligrosas para detenerse. La UV tiene batería limitada: se recarga al apagarla.
+    Algunas estaciones son demasiado peligrosas para detenerse. Otras parecen vacías: a veces no hay nadie, a veces viene alguien corriendo desde la oscuridad. Y si solo suben civiles, no te relajes.<br>
+    La UV tiene poca batería: úsala en ráfagas. Si algo viaja contigo, la <b>PURGA UV</b> en una parada con puertas abiertas lo expulsa al andén —cuesta 45% de batería y tratará de volver a entrar, así que cierra rápido.
   </p>
   <div id="missionBrief"></div>
   <div id="assetStatus" role="status" aria-live="polite"></div>
@@ -302,7 +306,7 @@
 <script src="passenger-motion.js?v=06"></script>
 <script src="human-passengers.js?v=07"></script>
 <script src="train-interior.js?v=06"></script>
-<script src="station-inspection.js?v=08"></script>
+<script src="station-inspection.js?v=09"></script>
 <script>
 (() => {
   // =========================================================
@@ -480,7 +484,7 @@
   // =========================================================
   // 4. CABINA Y VAGONES — módulo procedural
   // =========================================================
-  const ambient = new THREE.AmbientLight(0x78908a, 0.60);
+  const ambient = new THREE.AmbientLight(0x78908a, 0.46);
   scene.add(ambient);
   const headlight = new THREE.SpotLight(0xfff1c9, 3.2, 68, Math.PI / 5.5, 0.55, 1.4);
   headlight.position.set(0, 1.2, -1.36);
@@ -600,11 +604,11 @@
   stationBackWall.position.set(5.9, 2.1, 0);
   stationGroup.add(stationBackWall);
 
-  const stationLight1 = new THREE.PointLight(0xb4c5ab, .85, 22);
+  const stationLight1 = new THREE.PointLight(0xb4c5ab, .68, 22);
   stationLight1.position.set(3.2, 3.6, 6);
   stationGroup.add(stationLight1);
 
-  const stationLight2 = new THREE.PointLight(0xb4c5ab, .62, 22);
+  const stationLight2 = new THREE.PointLight(0xb4c5ab, .50, 22);
   stationLight2.position.set(3.2, 3.6, -10);
   stationGroup.add(stationLight2);
 
@@ -643,6 +647,7 @@
     labDoorSample: null,
     humanLab:false, sampleIndex:0, sampleWalking:false,
     lostPassengers: 0,
+    purgeUsedStop: -1,
     mouseX: 0,
     mouseY: 0,
     keys: {}
@@ -706,6 +711,36 @@
     if(!state.doorOnly)return;
     state.uvBattery.off();state.thermalOn=false;syncUV();
   }
+  // Purge floods the carriage with UV. Whatever infiltrated cannot stand it
+  // and flees onto the platform; then it tries to come back in.
+  function purgeUV(){
+    if(!state.doorOnly||state.labMode||!state.started||state.gameOver)return;
+    if(route.phase!=='opening'&&route.phase!=='open'){
+      logMsg('La purga UV solo funciona en una parada con las puertas abiertas.',true);return;
+    }
+    if(state.purgeUsedStop===route.stop){
+      logMsg('Ya purgaste en esta parada. La UV necesita recuperarse.',true);return;
+    }
+    if(!state.uvBattery.spend(45)){
+      logMsg('Purga UV: batería insuficiente (necesita 45%).',true);
+      playTone(150,'square',.1,.04);return;
+    }
+    state.purgeUsedStop=route.stop;state.thermalOn=false;
+    playTone(1400,'sawtooth',.35,.06,300);playNoise(.3,.08);
+    doorRig.impulse(.5);
+    let expelled=null;
+    for(const wagon of state.wagons){
+      const idx=wagon.passengers.findIndex(p=>p.isMimic);
+      if(idx>=0){expelled=wagon.passengers.splice(idx,1)[0];
+        wagon.hasMonster=wagon.passengers.some(p=>p.isMimic);break;}
+    }
+    if(expelled&&route.addExpelled(expelled)){
+      logMsg('¡LA PURGA LO EXPULSÓ AL ANDÉN! ¡CIERRA LA PUERTA ANTES DE QUE VUELVA!',true);
+    }else{
+      logMsg('Purga UV: nada salió del tren. Batería quemada.',true);
+    }
+    state.battery=state.uvBattery.charge;syncUV();syncMission();
+  }
   let missionKey='';
   function syncMission(){
     if(!state.doorOnly||state.labMode)return;
@@ -727,9 +762,13 @@
     if(!state.doorOnly){uv.setAttribute('aria-pressed',String(state.thermalOn));return;}
     const battery=state.uvBattery,charge=Math.round(battery.charge);
     const available=state.started&&!state.gameOver&&(route.atStation||route.phase==='departing');
-    const disabled=!available||(!battery.active&&(battery.locked||battery.charge<8));
-    const key=[charge,battery.active,disabled,battery.locked].join('|');
+    const disabled=!available||(!battery.active&&(battery.locked||battery.charge<12));
+    const purgeAvailable=state.started&&!state.gameOver&&
+      (route.phase==='opening'||route.phase==='open')&&
+      battery.charge>=45&&state.purgeUsedStop!==route.stop;
+    const key=[charge,battery.active,disabled,battery.locked,purgeAvailable,route.stop].join('|');
     if(key===uvKey)return;uvKey=key;
+    document.getElementById('routePurge').disabled=!purgeAvailable;
     uv.setAttribute('aria-pressed',String(battery.active));uv.disabled=disabled;
     uv.textContent=battery.active?'UV '+charge+'% · ON':battery.locked?'RECARGA '+charge+'%':'LUZ UV '+charge+'%';
     uv.style.setProperty?.('--uv-charge',charge+'%');
@@ -742,7 +781,10 @@
         logMsg('En camino a la parada '+String(e.target).padStart(2,'0')+'.');
       }else if(e.type==='arrived'){
         state.stopIndex=e.stop;const missing=onArrival();
-        logMsg(missing?'Faltan '+missing+' personas a bordo. Algo viaja contigo.':'Puertas abriendo automáticamente. Observa a quienes se acercan.',missing>0);
+        const apparentEmpty=['empty','late-civilian','late-monster'].includes(route.kind);
+        logMsg(missing?'Faltan '+missing+' personas a bordo. Algo viaja contigo.':
+          apparentEmpty?'Andén aparentemente vacío. Observa el pasillo oscuro.':
+          'Puertas abriendo automáticamente. Observa a quienes se acercan.',missing>0);
       }else if(e.type==='skipped'){
         state.stopIndex=e.stop;const missing=state.doorOnly?onArrival():0;logMsg(missing?'Estación infestada. '+missing+' personas desaparecieron a bordo.':'Estación infestada. Pasando de largo.',true);
       }else if(e.type==='stationReport'){
@@ -754,7 +796,8 @@
       }else if(e.type==='sealed'){
         if(state.doorOnly)doorRig.impulse(.36);logMsg(state.doorOnly?'Puerta sellada.':'Puertas cerradas. Puedes continuar a la siguiente parada.');
       }else if(e.type==='doorImpact'){
-        if(state.doorOnly)doorRig.impulse(.97);playTone(78,'sine',.11,e.escape?.055:.025,48);playNoise(.10,e.escape?.035:.012);
+        if(state.doorOnly)doorRig.impulse(1);playTone(58,'sine',.20,e.escape?.10:.04,34);playNoise(.16,e.escape?.07:.02);
+        if(e.escape)logMsg('¡GOLPEÓ LA PUERTA AL SALIR!',true);
       }else if(e.type==='finished'){
         state.stopIndex=route.maxStops;endGame(true);
       }
@@ -914,6 +957,7 @@
   document.getElementById('viewDoor').addEventListener('click',()=>focusView('door'));
   document.getElementById('viewThermal').addEventListener('click',toggleThermal);
   document.getElementById('routeUV').addEventListener('click',toggleThermal);
+  document.getElementById('routePurge').addEventListener('click',purgeUV);
   document.getElementById('viewDetach').addEventListener('click',uncoupleRearWagon);
   document.getElementById('routeNext').addEventListener('click',nextStop);
   document.getElementById('routeClose').addEventListener('click',closeDoors);
@@ -930,6 +974,7 @@
     if(state.doorOnly&&!state.labMode){
       if(k==='e'||k===' ')closeDoors();
       if(k==='t'||k==='u')toggleThermal();
+      if(k==='f')purgeUV();
       return;
     }
     if (k === 'v') toggleCctvView();
@@ -1138,7 +1183,7 @@
       state.throttle=Math.abs(state.speed-previousSpeed)<.001?0:state.speed>previousSpeed?1:-1;
       state.doorsOpen=route.doorOpen;
       processRouteEvents(events);
-      if (state.speed>3 && now-lastClackTime>Math.max(140,2000/state.speed)) {
+      if (state.speed>3 && now-lastClackTime>Math.max(95,1500/state.speed)) {
         lastClackTime=now;playTone(65,'triangle',.035,.018);
       }
       stationGroup.position.z=-state.distanceToStop;
@@ -1178,7 +1223,7 @@
       cctvWagonLight.intensity = 1.65;
 
       // The station remains legible. The inspection hall has its own lights.
-      stationLight1.intensity=.85;stationLight2.intensity=.62;
+      stationLight1.intensity=.68;stationLight2.intensity=.50;
   
       // Batería térmica
       if (state.doorOnly){
