@@ -242,7 +242,7 @@
     #routeRows div{padding:7px;border-bottom:1px solid #34443e;}
     #routeRows b{color:#d8c98f;}
   </style>
-  <link rel="stylesheet" href="dispatch.css?v=12">
+  <link rel="stylesheet" href="dispatch.css?v=13">
 </head>
 <body>
 
@@ -252,6 +252,7 @@
   <h2 id="pauseTitle">RUTA EN PAUSA</h2>
   <p>U · Inspeccionar con UV &nbsp; F · Expulsar un intruso (45%)<br>E o Espacio · Cerrar y partir &nbsp; 1 / 2 · Responder</p>
   <div id="pauseJournal" hidden></div>
+  <details class="mix"></details>
   <button id="resumeRoute" type="button">CONTINUAR</button>
 </div>
 <section id="radioPanel" aria-label="Transmisión de radio" hidden>
@@ -343,6 +344,7 @@
   <details id="routeReview" hidden><summary>VER INFORME DE PARADAS</summary><div id="routeRows" tabindex="0"></div></details>
   <div id="assetStatus" role="status" aria-live="polite"></div>
   <button id="startBtn">INICIAR VIAJE</button>
+  <details class="mix"></details>
   <details id="manual"><summary>Cómo jugar</summary>
     <div><b>U</b> Ilumina en ráfagas. Observa la piel y los ojos.</div>
     <div><b>E</b> Cierra y arranca. La puerta tarda un segundo.</div>
@@ -360,26 +362,17 @@
 <script src="human-passengers.js?v=07"></script>
 <script src="train-interior.js?v=06"></script>
 <script src="station-inspection.js?v=012"></script>
+<script src="sound.js"></script>
 <script src="radio-story.js?v=012"></script>
 <script src="radio-voices.js?v=02" defer></script>
 <script>
 (() => {
   // =========================================================
-  // 1. AUDIO PROCEDURAL
-  // =========================================================
-  let audioCtx = null;
-  let lastClackTime = 0;
-
-  function initAudio() {
-    const AudioCtor=window.AudioContext||window.webkitAudioContext;
-    if(!AudioCtor)return;
-    try {
-      if (!audioCtx) audioCtx = new AudioCtor();
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
-    } catch (_) { audioCtx=null; }
-  }
-
+  // 1. Mezcla de grabaciones y motivo narrativo
+  const sound=window.P50Sound;
+  function initAudio(){sound.start();}
   function playTone(freq, type, dur, vol = 0.08, slideTo = null, delay=0) {
+    const audioCtx=sound.context;
     if (!audioCtx) return;
     try {
       const osc = audioCtx.createOscillator();
@@ -391,7 +384,7 @@
       gain.gain.setValueAtTime(vol, when);
       gain.gain.exponentialRampToValueAtTime(0.001, when + dur);
       osc.connect(gain);
-      gain.connect(audioCtx.destination);
+      gain.connect(sound.narration);
       osc.start(when);
       osc.stop(when + dur);
     } catch(e) {}
@@ -401,27 +394,7 @@
     const notes=complete?[293.66,349.23,329.63,587.33]:[293.66,349.23,329.63];
     notes.forEach((hz,i)=>playTone(hz,'sine',i===3?1.1:.65,.05,hz*.992,[.2,.54,.88,1.55][i]));
   }
-  function playNoise(dur, vol = 0.08) {
-    if (!audioCtx) return;
-    try {
-      const bufSize = audioCtx.sampleRate * dur;
-      const buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
-      const src = audioCtx.createBufferSource();
-      src.buffer = buf;
-      const filter = audioCtx.createBiquadFilter();
-      filter.type = 'bandpass';
-      filter.frequency.value = 700;
-      const gain = audioCtx.createGain();
-      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(audioCtx.destination);
-      src.start();
-    } catch(e) {}
-  }
+
 
   // =========================================================
   // 2. CONFIGURACIÓN THREE.JS
@@ -766,7 +739,7 @@
     if(!state.started||state.gameOver||state.paused)return;
     if(state.labMode){state.doorsOpen=!state.doorsOpen;syncRouteControls();return;}
     if(!route.close())return;
-    logMsg('Cerrando puertas…');playNoise(.25,.025);syncRouteControls();
+    logMsg('Cerrando puertas…');syncRouteControls();
   }
   function completeBoard(candidate){
     const seat=spaceWagon(),wagon=seat||(state.doorOnly?state.wagons.reduce((best,w)=>!best||w.passengers.length<best.passengers.length?w:best,null):candidate.isPursuer?state.wagons[state.wagons.length-1]:null);
@@ -790,7 +763,7 @@
       route.losses=state.lostPassengers;
       state.lossesByStop.set(route.stop,victims.length);
       if(!state.doorOnly)refreshCCTV();
-      else{doorRig.impulse(.38);playTone(57,'sine',.34,.024,36);}
+      else{doorRig.impulse(.38);sound.loss();}
     }
     return victims.length;
   }
@@ -807,15 +780,13 @@
   // Use the simulation clock so footsteps also stop on pause and departure.
   function updateSteps(){
     const now=route.stationElapsed;
-    if(!route.atStation||now<state.nextFootstep)return;
+    if(!route.canClose||now<state.nextFootstep)return;
     const lead=route.actors.find(a=>a.status==='approach'&&
       (!a.data.hiddenUntilSprint||a.cued||now>=a.approachFrom));
     if(!lead)return;
     const running=lead.data.running;
     const near=Math.max(0,1-(lead.eta-now)/(running?2.8:4.3));
-    const volume=.007+near*near*(running?.049:.031);
-    playTone(running?106:86,'sine',.09,volume,42);
-    playNoise(.055,volume*.32);
+    sound.foot(running,near);
     state.nextFootstep=now+(running?.235:.46);
   }
   function purgeUV(){
@@ -828,10 +799,10 @@
     }
     if(!state.uvBattery.spend(45)){
       logMsg('Purga UV: batería insuficiente (necesita 45%).',true);
-      playTone(150,'square',.1,.04);return;
+      sound.click();return;
     }
     state.purgeUsedStop=route.stop;state.purgeStops.add(route.stop);state.thermalOn=false;
-    playTone(1400,'sawtooth',.35,.06,300);playNoise(.3,.08);
+    sound.purge();
     doorRig.impulse(.5);
     const wagon=state.wagons.find(w=>w.hasMonster);
     const idx=wagon?.passengers.findIndex(p=>p.isMimic);
@@ -881,6 +852,7 @@
   function processRouteEvents(events){
     for(const e of events){
       if(state.gameOver)break;
+      sound.event(e);
       if(e.type==='departed'){
         state.stopIndex=e.target;offUV();
         logMsg('En camino a la parada '+String(e.target).padStart(2,'0')+'.');
@@ -900,13 +872,13 @@
       }else if(e.type==='stationReport'){
         syncMission();
       }else if(e.type==='pullingAway'){
-        logMsg('Partiendo de la estación.');playTone(64,'triangle',.45,.045,98);
+        logMsg('Partiendo de la estación.');
       }else if(e.type==='accepted'){
         completeBoard(e.candidate);
       }else if(e.type==='sealed'){
         if(state.doorOnly)doorRig.impulse(.36);logMsg(state.doorOnly?'Puerta sellada.':'Puertas cerradas. Puedes continuar a la siguiente parada.');
       }else if(e.type==='doorImpact'){
-        if(state.doorOnly)doorRig.impulse(1);playTone(58,'sine',.20,e.escape?.10:.04,34);playNoise(.16,e.escape?.07:.02);
+        if(state.doorOnly)doorRig.impulse(1);
         if(e.escape)logMsg('¡GOLPEÓ LA PUERTA AL SALIR!',true);
       }else if(e.type==='finished'){
         state.stopIndex=route.maxStops;endGame(true);
@@ -924,7 +896,7 @@
       state.camIndex++;
       if (state.camIndex >= state.wagons.length) state.camIndex = 'ext';
     }
-    if (!state.labMode) playTone(720, 'sine', 0.04, 0.025);
+    if (!state.labMode) sound.click();
     refreshCCTV();
     syncViewControls();
   }
@@ -976,14 +948,14 @@
       if(!route.atStation&&route.phase!=='departing')return;
       if(!state.uvBattery.toggle()){logMsg('UV recargando. Espera un momento.');return;}
       state.thermalOn=state.uvBattery.active;
-      playTone(state.thermalOn?620:380,'sine',.09,.04);syncUV();return;
+      sound.click();syncUV();return;
     }
     if (!state.doorOnly&&state.battery <= 1 && !state.thermalOn) {
       logMsg('¡Batería térmica agotada! Necesitas electricistas.', true);
       return;
     }
     state.thermalOn = !state.thermalOn;
-    if(!state.labMode) playTone(state.thermalOn ? 620 : 380, 'sine', 0.12, 0.06);
+    if(!state.labMode) sound.click();
     if(!state.doorOnly)refreshCCTV();syncViewControls();
   }
 
@@ -997,8 +969,7 @@
     }
     const dropped = state.wagons.pop();
     spawnDetachedWagonVisual();
-    playTone(95, 'sawtooth', 0.5, 0.15, 40);
-    playNoise(0.4, 0.12);
+    sound.detach();
 
     const lostCount=dropped.passengers.length;
     state.lostPassengers+=dropped.passengers.filter(p=>!p.isMimic).length;
@@ -1079,26 +1050,10 @@
   document.getElementById('viewExitLab').addEventListener('click',()=>{ const url=new URL(location.href);url.searchParams.delete('lab');location.assign(url.href); });
   const sectors=['Terminal Sur','Los talleres','Río subterráneo','Distrito viejo','Acceso al refugio'];
   let lastRadio=null,lastBuffs='',lastProgress='';
-  let radioAudio=null,radioQueue=[];
+
   function radioHash(text){let h=5381;for(let i=0;i<text.length;i++)h=((h*33)^text.charCodeAt(i))>>>0;return h.toString(16).padStart(8,'0');}
-  function playRadioVoice(text){
-    // Capas separadas: diálogo del personaje y narración suenan en secuencia.
-    stopRadioVoice();
-    const clips=window.RadioVoices?.[radioHash(text)];
-    if(!clips)return;
-    radioQueue=Array.isArray(clips)?[...clips]:[clips];
-    nextRadioClip();
-  }
-  function nextRadioClip(){
-    const src=radioQueue.shift();
-    if(!src){radioAudio=null;return;}
-    try{
-      radioAudio=new Audio(src);radioAudio.volume=.92;
-      radioAudio.onended=()=>setTimeout(nextRadioClip,260);
-      radioAudio.play().catch(()=>{});
-    }catch(_){radioAudio=null;}
-  }
-  function stopRadioVoice(){radioQueue=[];try{radioAudio?.pause();}catch(_){}radioAudio=null;}
+  function playRadioVoice(text){sound.radio(window.RadioVoices?.[radioHash(text)]);}
+  function stopRadioVoice(){sound.stopRadio();}
   const two=n=>String(n).padStart(2,'0');
   function journal(story){
     return story.history.slice().reverse().map(h=>'<div><b>'+two(h.stop)+' · '+h.title+
@@ -1139,7 +1094,7 @@
       ui('effect').textContent=scene.answer.cost;
       ui('advanceRadio').focus?.({preventScroll:true});
     }else{
-      playTone(880,'sine',.12,.035,620);playNoise(.25,.022);
+      sound.click();
       if(scene.stop===11)whistle(false);
       scene.options.forEach((option,i)=>{
         ui(i?'optionB':'optionA').innerHTML='<b>'+(i+1)+'</b>'+option.label+'<small>'+option.cost+'</small>';
@@ -1149,12 +1104,12 @@
   function answerRadio(i){
     if(state.paused||ui('radioPanel').hidden||!route.story?.choose(i))return;
     if(route.target===29&&i===0)whistle(true);
-    playTone(550,'triangle',.13,.03,780);updateRadio();
+    sound.click();updateRadio();
   }
   ui('optionA').addEventListener('click',()=>answerRadio(0));
   ui('optionB').addEventListener('click',()=>answerRadio(1));
   ui('advanceRadio').addEventListener('click',()=>{
-    if(!state.paused&&route.advanceRadio()){ui('advanceRadio').blur?.();ui('advanceRadio').disabled=true;}
+    if(!state.paused&&route.advanceRadio()){sound.click();ui('advanceRadio').blur?.();ui('advanceRadio').disabled=true;}
   });
   ui('manual').addEventListener('toggle',()=>{
     if(ui('manual').open)ui('manual').scrollIntoView({block:'nearest'});
@@ -1162,7 +1117,7 @@
   function setPaused(paused){
     if(!state.started||state.gameOver||state.labMode||!state.doorOnly||paused===state.paused)return;
     state.paused=paused;state.keys={};
-    if(paused)stopRadioVoice();
+
     document.getElementById('pauseScreen').hidden=!paused;
     document.getElementById('routeControls').inert=paused;
     ui('radioPanel').inert=paused;
@@ -1171,7 +1126,7 @@
       const story=route.story;
       ui('pauseJournal').hidden=!story;
       if(story)ui('pauseJournal').innerHTML='<div><b>BITÁCORA · CANAL 09</b>Confianza '+story.trust+' · Pruebas '+story.evidence+' · Guardias '+story.guards+' · Aislamientos '+story.isolation+'</div>'+journal(story);
-      audioCtx?.suspend()?.catch(()=>{});
+      sound.pause();
       document.getElementById('resumeRoute').focus?.();
     }else{
       lastTime=performance.now();initAudio();
@@ -1299,7 +1254,7 @@
       refreshCCTV();logMsg('Pulsa Siguiente parada. El tren se encargará del viaje.');
     }
     syncViewControls();syncRouteControls();
-    playTone(220, 'triangle', 0.4, 0.08, 330);
+
   });
 
   function setHumanSample(){
@@ -1385,6 +1340,7 @@
   }
   function endGame(victory) {
     state.gameOver = true;
+    sound.stop();
     ui('lineMap').hidden=ui('storyBuffs').hidden=ui('radioPanel').hidden=true;
     route.story?.inspect(state.wagons);
     state.cctvFullscreen=false;
@@ -1483,18 +1439,17 @@
         doorRig.update(route,0,false,false);
         return;
       }
-      if (state.speed>3 && now-lastClackTime>Math.max(95,1500/state.speed)) {
-        lastClackTime=now;playTone(65,'triangle',.035,.018);
-      }
+      sound.tick(route,dt);
+      updateSteps();
       // The inspection channel is a separate set. Skip hidden cab, carriage
       // and rear-camera work for the entire automatic route.
       if(state.doorOnly){
-        updateSteps();
+
         const story=route.story;
         const depleted=state.uvBattery.tick(dt*(state.uvBattery.active&&story?story.drain:1));
         if(story)state.uvBattery.charge=Math.min(state.uvBattery.charge,story.batteryCap);
         state.battery=state.uvBattery.charge;state.thermalOn=state.uvBattery.active;
-        if(depleted){logMsg('UV agotada · recargando.');playTone(240,'sine',.10,.025);}
+        if(depleted){logMsg('UV agotada · recargando.');sound.click();}
         updateRadio();
         syncUV();syncMission();syncRouteControls();updateRouteHud();
         state.doorAnim=route.doorFraction;

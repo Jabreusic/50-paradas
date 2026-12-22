@@ -185,3 +185,11 @@ body.door-only.on-radio #routeControls{display:none}
   #pauseScreen p{margin:5px 0}
   #pauseJournal{max-height:30vh}
 }
+
+.mix{width:min(360px,90vw);color:#d7e7df;font:14px var(--mono);text-align:left}
+.mix summary{padding:10px 0;cursor:pointer;color:var(--gold)}
+.mix label{display:grid;grid-template-columns:38% 1fr 48px;align-items:center;min-height:32px}
+.mix input{width:100%;min-width:0;accent-color:var(--mint);margin:0}
+.mix input[type=checkbox]{width:18px;height:18px}
+.mix output{text-align:right;font-size:12px}
+#overlay.ended .mix{display:none}

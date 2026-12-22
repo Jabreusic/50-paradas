@@ -36,6 +36,7 @@ function element(id){
 function harness(query,reduceMotion=false){
  const ui=new Map(), listeners={},classes=new Set();
  const document={
+  querySelectorAll:()=>[],
   getElementById:id=>{if(!ui.has(id))ui.set(id,element(id));return ui.get(id)},
   createElement:type=>element(type),
   body:{classList:{toggle:(k,b)=>b?classes.add(k):classes.delete(k),add:(...k)=>k.forEach(x=>classes.add(x)),remove:(...k)=>k.forEach(x=>classes.delete(x))}}
@@ -46,6 +47,7 @@ function harness(query,reduceMotion=false){
   requestAnimationFrame:fn=>{raf=fn;},Math,Uint8ClampedArray};
  world.window=world;
  vm.createContext(world);
+ vm.runInContext(fs.readFileSync(path.join(base,'sound.js'),'utf8'),world,{filename:'sound.js'});
  vm.runInContext(fs.readFileSync(path.join(base,'train-interior.js'),'utf8'),world,{filename:'train-interior.js'});
  vm.runInContext(fs.readFileSync(path.join(base,'station-inspection.js'),'utf8'),world,{filename:'station-inspection.js'});
  vm.runInContext(fs.readFileSync(path.join(base,'radio-story.js'),'utf8'),world,{filename:'radio-story.js'});
