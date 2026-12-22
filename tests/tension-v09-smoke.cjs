@@ -7,6 +7,7 @@ function rng(seed){return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4
 const plan=makeStationPlan(50,rng(99));
 const count=k=>plan.filter(x=>x===k).length;
 assert.equal(plan[0],'safe');assert.notEqual(plan[49],'infested');
+assert.ok(plan.indexOf('trust')<=3,'first trust trap lands by stop 4');
 assert.equal(count('safe'),5);assert.equal(count('trust'),5);
 assert.equal(count('mixed'),10);assert.equal(count('false'),5);
 assert.equal(count('rush'),5);assert.equal(count('empty'),5);
@@ -36,7 +37,8 @@ console.log('PASS empty, late-civilian, late-monster and trust-trap scenarios ge
   const civilians=route.actors.filter(a=>!a.data.isMimic);
   const tail=route.actors.at(-1);
   assert.equal(tail.data.isMimic,true);
-  assert.ok(Math.abs(tail.eta-civilians.at(-1).eta-.95)<1e-9,'fast one 0.95s behind last civilian');
+  assert.ok(Math.abs(tail.eta-civilians.at(-1).eta-1.25)<1e-9,'fast one sprints in 1.25s behind last civilian');
+  assert.ok(!route.visualActors().some(a=>a.data.trustTail),'tail stays hidden while civilians approach');
   const accepted=route.tick(civilians.at(-1).eta+.03).filter(e=>e.type==='accepted');
   assert.equal(accepted.length,civilians.length);
   assert.ok(accepted.every(e=>!e.candidate.isMimic));

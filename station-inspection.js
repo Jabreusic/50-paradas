@@ -55,6 +55,9 @@
     plan.length=maxStops;
     // Teach the interaction on a quiet first stop; the last stop is playable.
     if(plan[0]!=='safe'){const i=plan.indexOf('safe');if(i>=0)[plan[0],plan[i]]=[plan[i],plan[0]];else plan[0]='safe';}
+    // Teach the trust trap early: one lands on stop 3 or 4 of every run.
+    if(maxStops>=10){const slot=2+Math.floor(random()*2),i=plan.indexOf('trust');
+      if(i>slot)[plan[slot],plan[i]]=[plan[i],plan[slot]];}
     if(plan.at(-1)==='infested'){const i=plan.findIndex((kind,i)=>i>0&&kind!=='infested');if(i>=0)[plan[i],plan[maxStops-1]]=[plan[maxStops-1],plan[i]];else plan[maxStops-1]='mixed';}
     return plan;
   }
@@ -65,7 +68,7 @@
       // The platform reads empty: one runner comes out of the dark passage.
       const mimic=kind==='late-monster';
       return [{...crowd[0],isMimic:mimic,isPursuer:false,running:true,protest:false,
-        etaOverride:mimic?6.0:6.6,startZOverride:-16.5,
+        etaOverride:mimic?6.0:6.6,startZOverride:-11,sprintSeconds:1.6,hiddenUntilSprint:true,
         gait:mimic?'longArms':'normal',reveal:mimic?'progressive':undefined,
         heat:mimic?.5:.8,uvSignal:mimic?.85:.12}];
     }
@@ -87,7 +90,8 @@
       // Only civilians in sight. The fast one comes behind them, after they
       // board: relaxing at the door is exactly what it is counting on.
       people.push({...crowd[0],id:stop+'-trust-tail',isMimic:true,isPursuer:false,
-        running:true,protest:false,startZOverride:-16.5,gait:'longArms',
+        running:true,protest:false,startZOverride:-11,sprintSeconds:1.25,
+        hiddenUntilSprint:true,trustTail:true,gait:'longArms',
         reveal:'progressive',heat:.55,uvSignal:.85,modelIndex:(stop+3)%6});
     }
     return people;
@@ -201,11 +205,12 @@
       const etas=people.map((data,i)=>data.etaOverride??
         (kind==='trust'&&data.isMimic?null:
           (kind==='rush'?2.35:4.15)+i*(kind==='rush'?.72:1.02)+((stop*13+i*7)%11)*.021));
-      if(kind==='trust'&&etas.length>1)etas[etas.length-1]=etas[etas.length-2]+.95;
+      if(kind==='trust'&&etas.length>1)etas[etas.length-1]=etas[etas.length-2]+1.25;
       this.actors=people.map((data,i)=>({
         data,startZ:data.startZOverride??(kind==='infested'?-3.2-Math.floor(i/3)*1.8:-9.3-i*(kind==='rush'?2.55:.95)),
         startX:kind==='infested'?[-1.6,0,1.6][i%3]+(Math.floor(i/3)%2?.55:0):lanes[i%lanes.length],
         eta:etas[i],
+        approachFrom:data.sprintSeconds!=null?etas[i]-data.sprintSeconds:null,
         status:'approach',index:i,enteredAt:null
       }));
       // Rush groups start farther apart in time, leaving a physical closing window.
@@ -373,7 +378,8 @@
         return this.actors.map(a=>({data:a.data,x:a.startX+this.stationOffset,z:a.startZ,walk:0,yaw:0,status:'approach',distance:-a.startZ,
           anomaly:revealStrength(a.data,-a.startZ),strike:0,reacting:false,velocity:0}));
       }
-      return this.actors.filter(a=>a.status!=='aboard').map(a=>{
+      return this.actors.filter(a=>a.status!=='aboard'&&
+        !(a.data.hiddenUntilSprint&&a.approachFrom!=null&&this.stationElapsed<a.approachFrom)).map(a=>{
         let x,z,walk=0,yaw=0;
         if(a.status==='exiting'){
           const t=smooth(clamp((this.stationElapsed-a.exitAt)/1.1,0,1));
