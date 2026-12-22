@@ -43,7 +43,7 @@
     return {x:lerp(actor.data.isPursuer?0:side*.13,targetX,t),
       z:lerp(-.37,targetZ,t),walk:(1-t)*.48};
   }
-  // The order changes every run, but all five scenarios are guaranteed.
+  // The order changes every run, but all nine scenarios are guaranteed.
   function makeStationPlan(maxStops=50,random=Math.random){
     const bag=['safe','trust','mixed','mixed','false','rush','empty','late-civilian','late-monster','infested'];
     const plan=[];
@@ -56,9 +56,9 @@
     // Teach the interaction on a quiet first stop; the last stop is playable.
     if(plan[0]!=='safe'){const i=plan.indexOf('safe');if(i>=0)[plan[0],plan[i]]=[plan[i],plan[0]];else plan[0]='safe';}
     // Teach the trust trap early: one lands on stop 3 or 4 of every run.
-    if(maxStops>=10){const slot=2+Math.floor(random()*2),i=plan.indexOf('trust');
-      if(i>slot)[plan[slot],plan[i]]=[plan[i],plan[slot]];}
     if(plan.at(-1)==='infested'){const i=plan.findIndex((kind,i)=>i>0&&kind!=='infested');if(i>=0)[plan[i],plan[maxStops-1]]=[plan[maxStops-1],plan[i]];else plan[maxStops-1]='mixed';}
+    if(maxStops>=10){const slot=2+Math.floor(random()*2),i=plan.indexOf('trust');
+      if(i!==slot)[plan[slot],plan[i]]=[plan[i],plan[slot]];}
     return plan;
   }
   function scenarioPassengers(stop,kind,random=Math.random){
@@ -130,7 +130,7 @@
   // Infiltrators stay onboard, and can move between cars to find civilians.
   // A capped loss per infected carriage occurs every third station travelled.
   // Keep victim identity in the result so the census is changed exactly once.
-  function advanceInfiltration(wagons,{allowCrossCar=true}={}){
+  function advanceInfiltration(wagons,{allowCrossCar=true,protect=null}={}){
     const victims=[];
     for(const wagon of wagons){
       const impostors=wagon.passengers.filter(p=>p.isMimic);
@@ -141,7 +141,7 @@
         (allowCrossCar?wagons.find(w=>w.passengers.some(p=>!p.isMimic)):null);
       if(!car)continue;
       const index=car.passengers.findIndex(p=>!p.isMimic);
-      if(index>=0)victims.push(car.passengers.splice(index,1)[0]);
+      if(index>=0&&!protect?.())victims.push(car.passengers.splice(index,1)[0]);
     }
     return victims;
   }
@@ -175,6 +175,11 @@
     }
     get pending(){return this.actors.filter(a=>a.status==='approach'||a.status==='waiting'||a.status==='exiting').length;}
     get canClose(){return this.phase==='opening'||this.phase==='open';}
+    get canPurge(){return this.phase==='open'&&this.doorFraction===1;}
+    get visibleCount(){
+      return this.actors.filter(a=>['approach','waiting','exiting'].includes(a.status)&&
+        !(a.data.hiddenUntilSprint&&a.approachFrom!=null&&this.stationElapsed<a.approachFrom)).length;
+    }
     get canDepart(){return this.phase==='ready'||this.phase==='sealed';}
     get doorOpen(){return this.doorFraction>.015;}
     begin(phase,duration=0){this.phase=phase;this.elapsed=0;this.duration=duration;}
@@ -191,13 +196,21 @@
         this.kind=this.manifest[this.target-1].kind;this.stationElapsed=0;
         this.prepareAutomatic(this.target);
       }
-      this.begin('travel',this.automatic?3.4+(this.target%3)*.30:8.8+(this.target%3)*.65);
+      const longLeg=this.story?.duration(this.target);
+      this.begin('travel',longLeg||(this.automatic?3.4+(this.target%3)*.30:8.8+(this.target%3)*.65));
+      if(longLeg)this.story.begin(this.target,{left:this.left,lost:this.losses||0});
       if(this.automatic){
         this.transit={entry:previousSpeed,cruise:19.5+(this.target%3)*.7,exit:this.kind==='infested'?15:0};
         this.totalDistance=transitProfile(1,this.transit.entry,this.transit.cruise,this.transit.exit).distance*this.duration;
         this.distance=this.totalDistance;this.speed=previousSpeed;
       }
       this.events.push({type:'departed',target:this.target,left});return true;
+    }
+    advanceRadio(){
+      if(this.phase!=='travel'||!this.story?.current?.answer)return false;
+      // Jump only in the unoccupied tunnel. Keep the entire platform approach.
+      this.elapsed=Math.max(this.elapsed,this.duration-3.2);
+      return true;
     }
     prepareAutomatic(stop){
       const kind=this.kind,people=this.manifest[stop-1].people.map(p=>({...p}));
@@ -245,12 +258,18 @@
     }
     recordReport(skipped=false){
       if(!this.automatic||this.lastReport?.stop===this.stop)return null;
+      this.story?.leave();
       const humans=this.actors.filter(a=>!a.data.isMimic);
       const boarded=a=>a.status==='entering'||a.status==='aboard';
       const rescued=humans.filter(boarded).length;
       const abandoned=humans.length-rescued;
-      const infiltrators=this.actors.filter(a=>a.data.isMimic&&!a.data.expelled&&boarded(a)).length;
-      const report={stop:this.stop,rescued,abandoned,skipped,boarded:rescued+infiltrators,infiltrators};
+      // Count crossings independently of current occupancy. One intruder can
+      // board, get expelled and return, even during the very same stop.
+      const infiltrators=this.actors.reduce((n,a)=>n+(a.data.isMimic?a.crossings||0:0),0);
+      const expelled=this.actors.filter(a=>a.exitAt!=null);
+      const returned=expelled.filter(boarded).length;
+      const report={stop:this.stop,rescued,abandoned,skipped,boarded:rescued+infiltrators,
+        infiltrators,expelled:expelled.length,returned};
       this.reports.push(report);this.lastReport=report;this.rescued+=rescued;this.left+=abandoned;this.infiltrated+=infiltrators;
       this.events.push({type:'stationReport',report});return report;
     }
@@ -258,7 +277,7 @@
       this.recordReport();
       // At the instant of sealing, the train starts moving. The remaining
       // closest mimic can chase the moving door, reach it and land ONE hit.
-      const outside=this.visualActors().filter(p=>p.status==='approach'||p.status==='waiting');
+      const outside=this.visualActors().filter(p=>p.status==='approach'||p.status==='waiting'||p.status==='exiting');
       const candidates=outside.filter(p=>p.data.isMimic).sort((a,b)=>b.z-a.z);
       const lastMonster=outside.length>0&&outside.every(p=>p.data.isMimic)?candidates[0]:null;
       this.departureStrike=null;
@@ -272,11 +291,16 @@
     // UV purge: an infiltrator driven out of the carriage flees onto the
     // platform, then tries to come back in. Close the door on it.
     addExpelled(data){
-      if(!this.atStation||this.phase==='sealed'||this.phase==='closing')return null;
-      const actor={data:{...data,isMimic:true,running:true,expelled:true},
+      if(!this.canPurge||!data?.isMimic)return null;
+      const existing=this.actors.find(a=>a.data.id===data.id);
+      if(existing&&existing.status!=='entering'&&existing.status!=='aboard')return null;
+      const origin=existing?.status==='entering'?this.visualActors().find(p=>p.data.id===data.id):null;
+      const actor=existing||{index:this.actors.length};
+      Object.assign(actor,{data:{...data,isMimic:true,running:true,expelled:true,hiddenUntilSprint:false},
         startX:1.9,startZ:-4.6,eta:Infinity,status:'exiting',
-        index:this.actors.length,enteredAt:null,exitAt:this.stationElapsed};
-      this.actors.push(actor);
+        exitX:origin?.x??.25,exitZ:origin?.z??.9,enteredAt:null,exitAt:this.stationElapsed,
+        approachFrom:null,cueAt:null});
+      if(!existing)this.actors.push(actor);
       this.events.push({type:'expelled',candidate:actor.data});
       return actor;
     }
@@ -291,7 +315,7 @@
       let remaining=dt;
       let seats=Number.isFinite(freeSeats)?Math.max(0,Math.floor(freeSeats)):Infinity;
       while(remaining>1e-8){
-        const step=Math.min(remaining,.05,this.phase==='travel'?Math.max(1e-8,this.duration-this.elapsed):.05);
+        const step=Math.min(remaining,.05,this.duration>0?Math.max(1e-8,this.duration-this.elapsed):.05);
         remaining-=step;
         if(this.phase==='departing'||this.phase==='passing'){
           this.elapsed+=step;
@@ -311,6 +335,8 @@
         }
         if(this.phase==='travel'){
           this.elapsed+=step;
+          // Keep the tunnel moving at cruising speed until the driver replies.
+          if(this.story?.pending)this.elapsed=Math.min(this.elapsed,this.duration*.54);
           const t=clamp(this.elapsed/this.duration,0,1);
           if(this.automatic){
             const profile=transitProfile(t,this.transit.entry,this.transit.cruise,this.transit.exit);
@@ -323,6 +349,7 @@
           continue;
         }
         if(!this.atStation)break;
+        const closing=this.phase==='closing';
         this.stationElapsed+=step;this.elapsed+=step;
         // Footsteps first: a late runner is announced by sound well before
         // it bursts out, so it never reads as triggered by the door closing.
@@ -344,16 +371,22 @@
         // The pursuer can stand in the vestibule even when every seat is occupied.
         for(const actor of this.actors){
           if(actor.status==='exiting'){
-            if(this.stationElapsed-actor.exitAt>=1.1){
-              actor.status='approach';actor.approachFrom=this.stationElapsed;
-              actor.eta=this.stationElapsed+2.3;actor.startX=1.9;actor.startZ=-4.6;
+            if(this.stationElapsed-actor.exitAt+1e-8>=1.1){
+              actor.status='approach';actor.approachFrom=actor.exitAt+1.1;
+              actor.eta=actor.approachFrom+2.3;
             }
             continue;
           }
           if(actor.status==='entering'&&this.stationElapsed-actor.enteredAt>=1.35){actor.status='aboard';continue;}
           if(actor.status!=='approach'||this.stationElapsed+1e-8<actor.eta)continue;
-          if(this.doorFraction>=PASSABLE_FRACTION&&(seats>0||actor.data.isPursuer)){
-            actor.status='entering';actor.enteredAt=this.stationElapsed;this.accepted++;
+          // Test the aperture at the instant of crossing, not at the end of
+          // the frame. A slow frame must not change a last-second decision.
+          const elapsedAtGate=this.elapsed-(this.stationElapsed-actor.eta);
+          const aperture=closing&&this.phase==='closing'
+            ?this.closingFrom*(1-smooth(clamp(elapsedAtGate/this.duration,0,1))):this.doorFraction;
+          if(aperture>=PASSABLE_FRACTION&&(seats>0||actor.data.isPursuer)){
+            actor.status='entering';actor.enteredAt=actor.eta;this.accepted++;
+            actor.crossings=(actor.crossings||0)+1;
             if(seats>0)seats--;
             this.events.push({type:'accepted',candidate:actor.data});
           }else{
@@ -394,7 +427,7 @@
         let x,z,walk=0,yaw=0;
         if(a.status==='exiting'){
           const t=smooth(clamp((this.stationElapsed-a.exitAt)/1.1,0,1));
-          x=lerp(.25,1.9,t);z=lerp(.9,-4.6,t);walk=1;yaw=Math.PI;
+          x=lerp(a.exitX,1.9,t);z=lerp(a.exitZ,-4.6,t);walk=1;yaw=Math.PI;
         }else if(a.status==='approach'){
           const t=a.approachFrom!=null?
             clamp((this.stationElapsed-a.approachFrom)/Math.max(.01,a.eta-a.approachFrom),0,1):
@@ -971,9 +1004,10 @@
       uvLevel=uvOn?1:0;uvLamp.intensity=uvOn?5.0:0;
       uvGlass.color.setHex(uvOn?0x9678ff:0x232039);
       const tense=!!route.automatic;
-      ambient.intensity=uvOn?.10:tense?profile.ambient:.30;
-      cabinLight.intensity=uvOn?.16:tense?.44:.72;
-      inspectionLight.intensity=uvOn?.25:tense?profile.near:1.3;
+      const title=route.phase==='menu';
+      ambient.intensity=title?.11:uvOn?.10:tense?profile.ambient:.30;
+      cabinLight.intensity=title?.16:uvOn?.16:tense?.44:.72;
+      inspectionLight.intensity=title?.46:uvOn?.25:tense?profile.near:1.3;
       if(tense)scene.fog.density=uvOn?.058:.064;
       // Stationary camera has no artificial idle shaking. Rail vibration is
       // speed dependent, and discrete bumps decay smoothly after a physical event.

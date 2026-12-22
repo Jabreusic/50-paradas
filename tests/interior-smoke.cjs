@@ -48,6 +48,7 @@ function harness(query,reduceMotion=false){
  vm.createContext(world);
  vm.runInContext(fs.readFileSync(path.join(base,'train-interior.js'),'utf8'),world,{filename:'train-interior.js'});
  vm.runInContext(fs.readFileSync(path.join(base,'station-inspection.js'),'utf8'),world,{filename:'station-inspection.js'});
+ vm.runInContext(fs.readFileSync(path.join(base,'radio-story.js'),'utf8'),world,{filename:'radio-story.js'});
  const source=fs.readFileSync(path.join(base,'index.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
  vm.runInContext(source,world,{filename:'index.html:inline'});
  function frames(n){for(let i=0;i<n;i++){const run=raf;assert.ok(run);now+=16.6667;renderArgs=[];run(now);}}
@@ -169,13 +170,22 @@ test('Default gameplay starts traveling immediately and locks into door-only mod
  const q=auto.snap();assert.equal(q.phase,'travel');assert.equal(q.doorOnly,true);assert.equal(q.doorView,true);assert.equal(q.expanded,true);
  assert.ok(auto.classes.has('door-only'));assert.equal(renderArgs.length,1);
  for(const k of ['v','d','n','b','c','x','Escape'])auto.key(k);
+ assert.equal(auto.snap().paused,true);
  for(const id of ['viewToggle','viewDoor','viewNext','viewAngle','viewDetach','routeNext'])auto.click(id);
  auto.frames(1);assert.equal(auto.snap().doorView,true);assert.equal(auto.snap().expanded,true);assert.equal(auto.snap().target,1);
+ auto.key('Escape');assert.equal(auto.snap().paused,false);
 });
 test('Tunnel scrolls and the first station slides into frame before the doors open',()=>{
  auto.frames(120);const a=auto.snap();assert.ok(a.travel.tunnelScroll>0);assert.equal(a.doors,false);assert.ok(a.shake>0);assert.ok(Number.isFinite(a.doorCamera[0]));
  auto.frames(60);const b=auto.snap();assert.equal(b.travel.visible,true);assert.ok(b.travel.offset<0);assert.equal(b.doors,false);
  auto.frames(140);const c=auto.snap();assert.equal(c.stop,1);assert.equal(c.phase,'open');assert.equal(c.travel.offset,0);assert.ok(c.actors.length>=3);
+});
+test('Pause freezes the station, battery and door until explicit resume',()=>{
+ auto.key('p');const s=auto.snap();assert.ok(s.paused);
+ auto.key('u');auto.key('f');auto.key('e');auto.frames(125);
+ assert.equal(auto.snap().stationTime,s.stationTime);
+ assert.equal(auto.snap().phase,'open');assert.equal(auto.snap().uv.charge,s.uv.charge);
+ auto.click('resumeRoute');auto.frames(1);assert.ok(auto.snap().stationTime>s.stationTime);
 });
 test('UV button lights the actual door scene; mode changes and restores without camera switching',()=>{
  auto.click('routeUV');auto.frames(2);assert.equal(auto.snap().uv.on,true);
