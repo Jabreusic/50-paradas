@@ -2,7 +2,8 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <title>PARADA 50 - Interior y Vagones Mejorados</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PARADA 50 — Cabina y vagones</title>
   <style>
     * { box-sizing: border-box; user-select: none; }
     body {
@@ -16,8 +17,8 @@
       width: 100vw;
       height: 100vh;
       display: block;
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
+      image-rendering: auto;
+      touch-action: none;
     }
     #hud {
       position: fixed;
@@ -57,9 +58,9 @@
       font-weight: bold;
       letter-spacing: 1px;
       display: none;
-      animation: blink 0.55s infinite alternate;
+      animation: none;
     }
-    @keyframes blink { from { opacity: 1; } to { opacity: 0.4; } }
+
 
     #bottomBar {
       display: flex;
@@ -107,6 +108,40 @@
       cursor: pointer;
     }
     #startBtn:hover { background: #d90429; }
+    #interiorLabBtn {
+      margin-top: 12px; padding: 11px 20px; font: inherit; color: #e0e6d7;
+      background: #252f2e; border: 1px solid #71817a; cursor: pointer;
+    }
+    #viewControls {
+      position: fixed; z-index: 3; left: 50%; bottom: 90px; transform: translateX(-50%);
+      display: none; gap: 5px; align-items: center; justify-content: center;
+      background: rgba(8,15,15,.88); border: 1px solid #48574e; padding: 5px;
+    }
+    #viewControls button {
+      background: #263633; color: #e5eadf; border: 1px solid #586a60; font: bold 12px monospace;
+      min-height: 35px; padding: 6px 9px; cursor: pointer; white-space: nowrap;
+    }
+    #viewControls button[aria-pressed="true"] { background: #526b5c; color: #fff; }
+    #cameraHeader {
+      display: none; position: fixed; top: 128px; left: 50%; transform: translateX(-50%);
+      z-index: 2; padding: 8px 12px; color: #d7ecce; background: rgba(9,20,16,.91);
+      font: bold 13px monospace; border: 1px solid #768d76; pointer-events: none; white-space: nowrap;
+    }
+    #labBadge {display:none; position:fixed; top: 12px; left:50%; transform:translateX(-50%);
+      color:#b9d4ca; background:#152723; border:1px solid #52766c; padding:6px 10px;z-index:4; pointer-events:none;font-size:12px;}
+    body.cctv-view #cameraHeader{display:block;}
+    body.lab-mode #labBadge{display:block;}
+    body.room-active #viewControls{display:flex;}
+    body.cctv-view #scanlines{opacity:.4;}
+    @media (max-width: 700px){
+      #hud{padding:7px;}.panel{font-size:10px;padding:6px 7px;max-width:52vw;}
+      .top-row{gap:5px;}.controls-hint{display:none;}
+      #uiLog{font-size:10px !important;max-width:100% !important;}
+      #viewControls{bottom:65px;width:max-content;max-width:98vw;}
+      #viewControls button{font-size:10px;padding:5px;min-height:38px;}
+      #labBadge{top:98px;}#cameraHeader{top:124px;font-size:11px;}
+      #overlay{padding:14px;overflow:auto;}#overlay h1{font-size:34px;}#overlay p{font-size:13px;}
+    }
     #scanlines {
       position: fixed;
       inset: 0;
@@ -115,14 +150,23 @@
         to bottom,
         rgba(0,0,0,0) 0px,
         rgba(0,0,0,0) 2px,
-        rgba(0,0,0,0.16) 3px
+        rgba(0,0,0,0.055) 3px
       );
     }
   </style>
 </head>
 <body>
 
-<canvas id="gameCanvas"></canvas>
+<canvas id="gameCanvas" aria-label="Interior del tren"></canvas>
+<div id="labBadge">LAB INTERIOR · SIN AMENAZAS</div>
+<div id="cameraHeader" aria-live="polite">CCTV</div>
+<div id="viewControls" aria-label="Control de cámaras">
+  <button id="viewToggle" type="button" aria-pressed="false">V · CCTV</button>
+  <button id="viewNext" type="button">C · Vagón</button>
+  <button id="viewAngle" type="button">B · Ángulo</button>
+  <button id="viewDoor" type="button">E · Puertas</button>
+  <button id="viewExitLab" type="button" hidden>Salir del lab</button>
+</div>
 <div id="scanlines"></div>
 
 <div id="hud">
@@ -153,7 +197,8 @@
       <span class="key">W</span>/<span class="key">S</span> Tren &nbsp;|&nbsp;
       <span class="key">E</span> Puertas &nbsp;|&nbsp;
       <span class="key">T</span> Térmica &nbsp;|&nbsp;
-      <span class="key">C</span> Cambiar Cámara &nbsp;|&nbsp;
+      <span class="key">C</span> Cámara &nbsp;|&nbsp;
+      <span class="key">V</span> CCTV &nbsp;|&nbsp; <span class="key">B</span> Ángulo &nbsp;|&nbsp;
       <span class="key">X</span> <span class="danger">DESACOPLE</span>
     </div>
     <div class="panel" id="uiLog" style="max-width: 420px; font-size: 12px; color: #e9ecef;">
@@ -168,13 +213,15 @@
     Conduces el último tren de evacuación fuera de la ciudad.<br><br>
     • Frena en los andenes y abre puertas (<span class="key">E</span>). Mira por la ventana derecha cómo suben.<br>
     • Usa la visión térmica (<span class="key">T</span>) para detectar <span class="cold">monstruos disfrazados</span>.<br>
-    • Cambia las cámaras del monitor CCTV con <span class="key">C</span> (o haz clic en el monitor) para vigilar cada vagón y el túnel trasero.<br>
+    • CCTV: cambia de vagón con <span class="key">C</span>, amplía con <span class="key">V</span> y cambia el ángulo con <span class="key">B</span>.<br>
     • Si un monstruo entra al vagón trasero, acciona el <b>DESACOPLE (<span class="key">X</span>)</b>.
   </p>
   <button id="startBtn">ARRANCAR LOCOMOTORA</button>
+  <button id="interiorLabBtn">INSPECCIONAR TREN · SIN AMENAZAS</button>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="train-interior.js"></script>
 <script>
 (() => {
   // =========================================================
@@ -184,8 +231,12 @@
   let lastClackTime = 0;
 
   function initAudio() {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const AudioCtor=window.AudioContext||window.webkitAudioContext;
+    if(!AudioCtor)return;
+    try {
+      if (!audioCtx) audioCtx = new AudioCtor();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
+    } catch (_) { audioCtx=null; }
   }
 
   function playTone(freq, type, dur, vol = 0.08, slideTo = null) {
@@ -230,34 +281,48 @@
   // =========================================================
   // 2. CONFIGURACIÓN THREE.JS
   // =========================================================
-  const RENDER_W = 426;
-  const RENDER_H = 240;
+  const MAX_RENDER_SIDE = 1280;
+  let renderWidth = 960, renderHeight = 540;
 
   const canvas = document.getElementById('gameCanvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  renderer.setSize(RENDER_W, RENDER_H, false);
+  renderer.setPixelRatio(1);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.setSize(renderWidth, renderHeight, false);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x030406);
   const mainFog = new THREE.FogExp2(0x040508, 0.022);
   scene.fog = mainFog;
 
-  const camera = new THREE.PerspectiveCamera(70, RENDER_W / RENDER_H, 0.1, 180);
-  camera.position.set(0, 1.46, 0.42);
+  const camera = new THREE.PerspectiveCamera(76, renderWidth / renderHeight, 0.08, 180);
+  camera.position.set(0, 1.56, 0.71);
+  function resizeView() {
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    const scale = Math.min(1, MAX_RENDER_SIDE / Math.max(w, h));
+    renderWidth = Math.round(w * scale); renderHeight = Math.round(h * scale);
+    renderer.setSize(renderWidth, renderHeight, false);
+    camera.aspect = w / h;
+    // Keep the forward controls readable on narrow screens, without stretching the image.
+    camera.fov = w / h < 1 ? 95 : 76;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resizeView);
+  resizeView();
 
   // RenderTarget CCTV (resolución retro)
-  const cctvTarget = new THREE.WebGLRenderTarget(176, 124, {
-    minFilter: THREE.NearestFilter,
-    magFilter: THREE.NearestFilter,
+  const cctvTarget = new THREE.WebGLRenderTarget(448, 280, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
     format: THREE.RGBAFormat
   });
 
   // Dos cámaras virtuales para CCTV: interior de vagón y exterior trasera
-  const cctvWagonCam = new THREE.PerspectiveCamera(68, 176 / 124, 0.1, 40);
+  const cctvWagonCam = new THREE.PerspectiveCamera(82, 448 / 280, 0.08, 40);
   cctvWagonCam.position.set(1000, 2.05, -4.4);
   cctvWagonCam.lookAt(1000, 1.0, 2.5);
 
-  const cctvRearCam = new THREE.PerspectiveCamera(70, 176 / 124, 0.1, 120);
+  const cctvRearCam = new THREE.PerspectiveCamera(70, 448 / 280, 0.1, 120);
   cctvRearCam.position.set(0, 1.9, 2.8);
   cctvRearCam.lookAt(0, 1.1, 35);
 
@@ -437,205 +502,21 @@
   };
 
   // =========================================================
-  // 4. LUCES Y CABINA DETALLADA
+  // 4. CABINA Y VAGONES — módulo procedural
   // =========================================================
-  const ambient = new THREE.AmbientLight(0x28303d, 0.55);
+  const ambient = new THREE.AmbientLight(0x78908a, 0.60);
   scene.add(ambient);
-
   const headlight = new THREE.SpotLight(0xfff1c9, 3.2, 68, Math.PI / 5.5, 0.55, 1.4);
-  headlight.position.set(0, 1.2, -0.5);
+  headlight.position.set(0, 1.2, -1.36);
   headlight.target.position.set(0, 0.3, -25);
-  scene.add(headlight);
-  scene.add(headlight.target);
-
-  const cabinLight = new THREE.PointLight(0xffb703, 0.65, 4.5);
-  cabinLight.position.set(-0.3, 1.95, 0.2);
-  scene.add(cabinLight);
-
-  // Luz de emergencia giratoria en la cabina
-  const alarmLight = new THREE.PointLight(0xff0022, 0, 5);
-  alarmLight.position.set(-0.85, 2.05, -0.4);
-  scene.add(alarmLight);
-
-  const alarmBeaconMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8),
-    new THREE.MeshBasicMaterial({ color: 0x440008 })
-  );
-  alarmBeaconMesh.position.set(-0.85, 2.08, -0.4);
-  scene.add(alarmBeaconMesh);
-
-  // --- CABINA DEL CONDUCTOR ---
-  const cabinGroup = new THREE.Group();
-  scene.add(cabinGroup);
-
-  const metalMat = new THREE.MeshStandardMaterial({ map: texMetal, roughness: 0.85 });
-  const cabinWallMat = new THREE.MeshStandardMaterial({ map: texCabinPaint, roughness: 0.8 });
-
-  // Suelo y paredes laterales de la cabina
-  const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.1, 2.2), metalMat);
-  cabFloor.position.set(0, 0.1, 0.1);
-  cabinGroup.add(cabFloor);
-
-  const cabLeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.2, 2.2), cabinWallMat);
-  cabLeftWall.position.set(-1.26, 1.15, 0.1);
-  cabinGroup.add(cabLeftWall);
-
-  // Pared derecha dividida (deja ventana lateral derecha para ver el andén)
-  const cabRightLower = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 2.2), cabinWallMat);
-  cabRightLower.position.set(1.26, 0.55, 0.1);
-  cabinGroup.add(cabRightLower);
-
-  const cabRightUpper = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.4, 2.2), cabinWallMat);
-  cabRightUpper.position.set(1.26, 2.05, 0.1);
-  cabinGroup.add(cabRightUpper);
-
-  // Pared trasera de cabina (con puerta hacia el vagón 1)
-  const cabBackWall = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 0.14), cabinWallMat);
-  cabBackWall.position.set(0, 1.15, 1.15);
-  cabinGroup.add(cabBackWall);
-
-  // Consola inclinada principal
-  const dashBase = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.65, 0.72), metalMat);
-  dashBase.position.set(0, 0.68, -0.45);
-  cabinGroup.add(dashBase);
-
-  const dashSlope = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.12, 0.48), cabinWallMat);
-  dashSlope.position.set(0, 1.02, -0.38);
-  dashSlope.rotation.x = 0.25;
-  cabinGroup.add(dashSlope);
-
-  // Visor superior y pilares frontales
-  const pillarL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.6, 0.16), metalMat);
-  pillarL.position.set(-1.18, 1.5, -0.78);
-  cabinGroup.add(pillarL);
-
-  const pillarR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.6, 0.16), metalMat);
-  pillarR.position.set(1.18, 1.5, -0.78);
-  cabinGroup.add(pillarR);
-
-  const pillarMid = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.3, 0.08), metalMat);
-  pillarMid.position.set(0, 1.55, -0.80);
-  cabinGroup.add(pillarMid);
-
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.18, 2.2), metalMat);
-  roof.position.set(0, 2.24, 0.1);
-  cabinGroup.add(roof);
-
-  // Panel superior de fusibles y radio
-  const overheadPanel = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.24, 0.3), cabinWallMat);
-  overheadPanel.position.set(-0.25, 2.08, -0.62);
-  overheadPanel.rotation.x = 0.35;
-  cabinGroup.add(overheadPanel);
-
-  // Limpiaparabrisas animado
-  const wiperPivot = new THREE.Group();
-  wiperPivot.position.set(-0.55, 1.08, -0.78);
-  const wiperArm = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.52, 0.02), new THREE.MeshBasicMaterial({ color: 0x0b0c0e }));
-  wiperArm.position.y = 0.26;
-  wiperPivot.add(wiperArm);
-  cabinGroup.add(wiperPivot);
-
-  // Velocímetro analógico en el tablero
-  const gaugeFace = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.24, 0.24),
-    new THREE.MeshBasicMaterial({ map: texGauge })
-  );
-  gaugeFace.position.set(-0.46, 1.12, -0.45);
-  gaugeFace.rotation.x = -0.35;
-  cabinGroup.add(gaugeFace);
-
-  const needlePivot = new THREE.Group();
-  needlePivot.position.set(-0.46, 1.12, -0.445);
-  needlePivot.rotation.x = -0.35;
-  const needleMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.015, 0.09, 0.01),
-    new THREE.MeshBasicMaterial({ color: 0xff2a3c })
-  );
-  needleMesh.position.y = 0.035;
-  needlePivot.add(needleMesh);
-  cabinGroup.add(needlePivot);
-
-  // 4 LEDs indicadores de estado de vagón en el tablero
-  const wagonLeds = [];
-  for (let i = 0; i < 4; i++) {
-    const led = new THREE.Mesh(
-      new THREE.BoxGeometry(0.045, 0.03, 0.045),
-      new THREE.MeshBasicMaterial({ color: 0x80ed99 })
-    );
-    led.position.set(-0.2 + i * 0.08, 1.11, -0.52);
-    cabinGroup.add(led);
-    wagonLeds.push(led);
-  }
-
-  // Botones / Palancas interactivas
-  const interactiveObjects = [];
-
-  // Palanca acelerador
-  const throttleBase = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.22), metalMat);
-  throttleBase.position.set(-0.78, 1.05, -0.34);
-  cabinGroup.add(throttleBase);
-
-  const throttleLever = new THREE.Group();
-  throttleLever.position.set(-0.78, 1.07, -0.34);
-  const leverStick = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.03), new THREE.MeshStandardMaterial({ color: 0xadb5bd }));
-  leverStick.position.y = 0.1;
-  const leverKnob = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.05), new THREE.MeshStandardMaterial({ color: 0x111 }));
-  leverKnob.position.y = 0.2;
-  throttleLever.add(leverStick, leverKnob);
-  cabinGroup.add(throttleLever);
-
-  // Botón Puertas
-  const doorBtn = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 0.05, 0.14),
-    new THREE.MeshStandardMaterial({ color: 0x2ec4b6, emissive: 0x0a3a36 })
-  );
-  doorBtn.position.set(-0.18, 1.07, -0.30);
-  doorBtn.userData = { action: 'doors' };
-  cabinGroup.add(doorBtn);
-  interactiveObjects.push(doorBtn);
-
-  // Botón Térmica
-  const thermalBtn = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 0.05, 0.14),
-    new THREE.MeshStandardMaterial({ color: 0x4cc9f0, emissive: 0x0f3242 })
-  );
-  thermalBtn.position.set(0.06, 1.07, -0.30);
-  thermalBtn.userData = { action: 'thermal' };
-  cabinGroup.add(thermalBtn);
-  interactiveObjects.push(thermalBtn);
-
-  // Botón/Palanca Roja de DESACOPLE con marco amarillo de peligro
-  const hazardFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.03, 0.22),
-    new THREE.MeshStandardMaterial({ color: 0xffb703 })
-  );
-  hazardFrame.position.set(0.46, 1.06, -0.31);
-  cabinGroup.add(hazardFrame);
-
-  const uncoupleBtn = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.09, 0.15),
-    new THREE.MeshStandardMaterial({ color: 0xef233c, emissive: 0x550008 })
-  );
-  uncoupleBtn.position.set(0.46, 1.11, -0.31);
-  uncoupleBtn.userData = { action: 'uncouple' };
-  cabinGroup.add(uncoupleBtn);
-  interactiveObjects.push(uncoupleBtn);
-
-  // Monitor CCTV interactivo (clic para cambiar cámara)
-  const monitorHousing = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.56, 0.28), metalMat);
-  monitorHousing.position.set(0.74, 1.72, -0.58);
-  monitorHousing.rotation.y = -0.36;
-  cabinGroup.add(monitorHousing);
-
-  const monitorScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.64, 0.45),
-    new THREE.MeshBasicMaterial({ map: cctvTarget.texture })
-  );
-  monitorScreen.position.set(0.69, 1.72, -0.43);
-  monitorScreen.rotation.y = -0.36;
-  monitorScreen.userData = { action: 'cycleCam' };
-  cabinGroup.add(monitorScreen);
-  interactiveObjects.push(monitorScreen);
+  scene.add(headlight, headlight.target);
+  const interior = ParadaTrainInterior.build(THREE, {scene,cctvTarget,wagonLabelTextures});
+  const {
+    cabinGroup, cctvWagonGroup, interactiveObjects, wagonLeds, throttleLever,
+    needlePivot, wiperPivot, alarmBeaconMesh, alarmLight, cctvWagonLight,
+    wagonSignMesh, wagonWindowLights, hangingStraps, cctvPassengerSprites
+  } = interior;
+  interior.setCamera(cctvWagonCam, 0);
 
   // Puerta exterior corrediza visible al costado derecho del tren (para verla abrirse en el andén)
   const trainExteriorGroup = new THREE.Group();
@@ -762,134 +643,18 @@
   stationGroup.add(platformSpritesGroup);
 
   // =========================================================
-  // 6. INTERIOR DETALLADO DE LOS VAGONES (X = 1000)
-  // =========================================================
-  const cctvWagonGroup = new THREE.Group();
-  cctvWagonGroup.position.set(1000, 0, 0);
-  scene.add(cctvWagonGroup);
-
-  const wFloorMat = new THREE.MeshStandardMaterial({ map: texWagonFloor, roughness: 0.85 });
-  const wWallMat = new THREE.MeshStandardMaterial({ map: texWagonWall, roughness: 0.75 });
-  const wSeatMat = new THREE.MeshStandardMaterial({ map: texSeat, roughness: 0.8 });
-  const wBarMat = new THREE.MeshStandardMaterial({ color: 0xadb5bd, metalness: 0.7, roughness: 0.3 });
-
-  // Suelo y techo del vagón
-  const wgFloor = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 11), wFloorMat);
-  wgFloor.rotation.x = -Math.PI / 2;
-  cctvWagonGroup.add(wgFloor);
-
-  const wgCeiling = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 11), wWallMat);
-  wgCeiling.rotation.x = Math.PI / 2;
-  wgCeiling.position.y = 2.65;
-  cctvWagonGroup.add(wgCeiling);
-
-  // Paredes laterales con huecos para ventanas oscuras
-  for (let side of [-1, 1]) {
-    const xPos = side * 1.6;
-    const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 11), wWallMat);
-    lowerWall.position.set(xPos, 0.52, 0);
-    cctvWagonGroup.add(lowerWall);
-
-    const upperWall = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 11), wWallMat);
-    upperWall.position.set(xPos, 2.33, 0);
-    cctvWagonGroup.add(upperWall);
-
-    // Marcos entre ventanas
-    for (let pz = -4.5; pz <= 4.5; pz += 2.25) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.0, 0.38), wWallMat);
-      post.position.set(xPos, 1.5, pz);
-      cctvWagonGroup.add(post);
-    }
-
-    // Bancas largas de metro
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 9.2), wSeatMat);
-    bench.position.set(side * 1.24, 0.23, 0);
-    cctvWagonGroup.add(bench);
-
-    const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.5, 9.2), wSeatMat);
-    backrest.position.set(side * 1.46, 0.68, 0);
-    cctvWagonGroup.add(backrest);
-
-    // Barras pasamanos superiores
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 9.5, 6), wBarMat);
-    rail.rotation.x = Math.PI / 2;
-    rail.position.set(side * 0.72, 2.25, 0);
-    cctvWagonGroup.add(rail);
-
-    // Tubos verticales
-    for (let pz = -3; pz <= 3; pz += 3) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.6, 6), wBarMat);
-      pole.position.set(side * 0.75, 1.3, pz);
-      cctvWagonGroup.add(pole);
-    }
-  }
-
-  // Agarraderas colgantes que se balancean
-  const hangingStraps = [];
-  for (let side of [-0.72, 0.72]) {
-    for (let pz = -3.4; pz <= 3.4; pz += 1.7) {
-      const strapPivot = new THREE.Group();
-      strapPivot.position.set(side, 2.25, pz);
-      const cord = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.28, 0.03), new THREE.MeshBasicMaterial({ color: 0x111 }));
-      cord.position.y = -0.14;
-      const ring = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.03), new THREE.MeshStandardMaterial({ color: 0xd9d9d9 }));
-      ring.position.y = -0.3;
-      strapPivot.add(cord, ring);
-      cctvWagonGroup.add(strapPivot);
-      hangingStraps.push(strapPivot);
-    }
-  }
-
-  // Compuerta blindada trasera con ventanilla y letrero del vagón
-  const bulkhead = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.65, 0.2), metalMat);
-  bulkhead.position.set(0, 1.32, 5.1);
-  cctvWagonGroup.add(bulkhead);
-
-  const bulkheadDoor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 0.24), cabinWallMat);
-  bulkheadDoor.position.set(0, 1.0, 5.05);
-  cctvWagonGroup.add(bulkheadDoor);
-
-  const wagonSignMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.75, 0.28),
-    new THREE.MeshBasicMaterial({ map: wagonLabelTextures[3] })
-  );
-  wagonSignMesh.position.set(0, 2.22, 4.92);
-  wagonSignMesh.rotation.y = Math.PI;
-  cctvWagonGroup.add(wagonSignMesh);
-
-  // Tubo fluorescente del techo y luz principal del vagón
-  const tubeFixture = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.08, 6.5),
-    new THREE.MeshBasicMaterial({ color: 0xd8f3dc })
-  );
-  tubeFixture.position.set(0, 2.6, 0);
-  cctvWagonGroup.add(tubeFixture);
-
-  const cctvWagonLight = new THREE.PointLight(0xb7e4c7, 2.1, 14);
-  cctvWagonLight.position.set(0, 2.35, 0);
-  cctvWagonGroup.add(cctvWagonLight);
-
-  // Luces del túnel pasando por fuera de las ventanas del vagón (para dar sensación de velocidad)
-  const wagonWindowLights = [];
-  for (let i = 0; i < 4; i++) {
-    const strip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.2, 0.25, 1.6),
-      new THREE.MeshBasicMaterial({ color: 0xffb703 })
-    );
-    strip.position.set(i % 2 === 0 ? -2.8 : 2.8, 1.6, -5 + i * 3);
-    cctvWagonGroup.add(strip);
-    wagonWindowLights.push(strip);
-  }
-
-  const cctvPassengerSprites = new THREE.Group();
-  cctvWagonGroup.add(cctvPassengerSprites);
-
+  // 6. Los interiores se construyen en train-interior.js.
+  // La cámara CCTV cambia de canal y reutiliza el espacio 3D con la
+  // población real del vagón elegido.
   // =========================================================
   // 7. ESTADO DEL JUEGO
   // =========================================================
   const state = {
     started: false,
     gameOver: false,
+    labMode: false,
+    cctvFullscreen: false,
+    cctvAngle: 0,
     stopIndex: 1,
     maxStops: 50,
     distanceToStop: 210,
@@ -992,7 +757,7 @@
   }
 
   function cycleCctvCamera() {
-    if (!state.started) return;
+    if (!state.started || state.gameOver) return;
     if (state.wagons.length === 0) {
       state.camIndex = 'ext';
     } else if (state.camIndex === 'ext') {
@@ -1001,13 +766,16 @@
       state.camIndex++;
       if (state.camIndex >= state.wagons.length) state.camIndex = 'ext';
     }
-    playTone(720, 'square', 0.04, 0.04);
+    if (!state.labMode) playTone(720, 'sine', 0.04, 0.025);
     refreshCCTV();
+    syncViewControls();
   }
 
   function refreshCCTV() {
     while (cctvPassengerSprites.children.length) {
-      cctvPassengerSprites.remove(cctvPassengerSprites.children[0]);
+      const passenger = cctvPassengerSprites.children[0];
+      cctvPassengerSprites.remove(passenger);
+      passenger.material.dispose();
     }
 
     if (state.camIndex === 'ext' || state.wagons.length === 0) {
@@ -1021,8 +789,7 @@
     wagonSignMesh.material.map = wagonLabelTextures[w.id - 1];
     wagonSignMesh.material.needsUpdate = true;
 
-    cctvWagonLight.color.setHex(w.hasMonster ? 0xff2a3c : 0xb7e4c7);
-    tubeFixture.material.color.setHex(w.hasMonster ? 0xff4d6d : 0xd8f3dc);
+    interior.setThermal(state.thermalOn);
 
     // Ubicar pasajeros sentados en las bancas o de pie en el pasillo
     w.passengers.forEach((p, idx) => {
@@ -1034,9 +801,9 @@
       const spr = new THREE.Sprite(mat);
       spr.scale.set(0.85, 1.32, 1);
 
-      const side = idx % 2 === 0 ? -1.05 : 1.05;
-      const zPos = -2.2 + Math.floor(idx / 2) * 1.9;
-      spr.position.set(side, 0.92, zPos);
+      const side = idx % 2 === 0 ? -1.13 : 1.13;
+      const zPos = interior.seatPositions[Math.min(2, Math.floor(idx / 2))];
+      spr.position.set(side, 1.10, zPos);
       cctvPassengerSprites.add(spr);
     });
 
@@ -1072,11 +839,11 @@
       }
       state.doorsOpen = true;
       state.speed = 0;
-      playNoise(0.25, 0.08);
+      if(!state.labMode) playNoise(0.25, 0.08);
       logMsg('Puertas abiertas. Mira por la ventana derecha y usa [T] Térmica.');
     } else {
       state.doorsOpen = false;
-      playNoise(0.22, 0.08);
+      if(!state.labMode) playNoise(0.22, 0.08);
       logMsg('Puertas cerradas. ¡Acelera con [W]!');
     }
   }
@@ -1088,12 +855,13 @@
       return;
     }
     state.thermalOn = !state.thermalOn;
-    playTone(state.thermalOn ? 620 : 380, 'sine', 0.12, 0.06);
+    if(!state.labMode) playTone(state.thermalOn ? 620 : 380, 'sine', 0.12, 0.06);
     refreshCCTV();
   }
 
   function uncoupleRearWagon() {
     if (!state.started || state.gameOver) return;
+    if (state.labMode) { logMsg('El laboratorio no modifica la composición del tren.'); return; }
     if (state.wagons.length === 0) {
       logMsg('Ya no quedan vagones para desacoplar.', true);
       return;
@@ -1125,7 +893,7 @@
       entity.boarded = true;
       entity.sprite.visible = false;
       playTone(140, 'sawtooth', 0.3, 0.08, 70);
-      state.camIndex = state.wagons.length - 1; // Cambiar cámara al vagón comprometido
+      // Mantener la vista elegida por el conductor: nunca cortar a una amenaza.
       if (entity.type === 'chaser') {
         logMsg('¡UN PERSEGUIDOR ENTRÓ AL VAGÓN TRASERO! ¡DESACOPLA [X]!', true);
       } else {
@@ -1153,25 +921,70 @@
   // =========================================================
   // 9. INPUTS
   // =========================================================
+  function cameraLabel() {
+    if (state.camIndex === 'ext' || !state.wagons.length) return 'CÁMARA EXTERIOR';
+    const wagon = state.wagons[state.camIndex];
+    return 'VAGÓN ' + String(wagon?.id || 0).padStart(2,'0') + ' · CÁMARA ' + (state.cctvAngle ? 'B' : 'A');
+  }
+  function syncViewControls() {
+    document.body.classList.toggle('cctv-view',state.cctvFullscreen);
+    document.getElementById('viewToggle').setAttribute('aria-pressed',String(state.cctvFullscreen));
+    document.getElementById('viewToggle').textContent=state.cctvFullscreen?'V · Cabina':'V · CCTV';
+    document.getElementById('viewAngle').disabled=state.camIndex==='ext';
+    document.getElementById('cameraHeader').textContent=cameraLabel();
+  }
+  function toggleCctvView() {
+    if (!state.started || state.gameOver) return;
+    state.cctvFullscreen=!state.cctvFullscreen; syncViewControls();
+  }
+  function switchCctvAngle() {
+    if (!state.started || state.gameOver || state.camIndex==='ext') return;
+    state.cctvAngle=1-state.cctvAngle;
+    interior.setCamera(cctvWagonCam,state.cctvAngle); syncViewControls();
+  }
+  document.getElementById('viewToggle').addEventListener('click',toggleCctvView);
+  document.getElementById('viewNext').addEventListener('click',cycleCctvCamera);
+  document.getElementById('viewAngle').addEventListener('click',switchCctvAngle);
+  document.getElementById('viewDoor').addEventListener('click',toggleDoors);
+  document.getElementById('viewExitLab').addEventListener('click',()=>{ const url=new URL(location.href);url.searchParams.delete('lab');location.assign(url.href); });
   window.addEventListener('keydown', (e) => {
     const k = e.key.toLowerCase();
+    if (k===' ' && e.target?.tagName==='BUTTON') return;
+    if ([' ','arrowup','arrowdown'].includes(k)) e.preventDefault();
     state.keys[k] = true;
+    if (e.repeat) return;
+    if (k === 'v') toggleCctvView();
+    if (k === 'b') switchCctvAngle();
+    if (k === 'escape' && state.cctvFullscreen) toggleCctvView();
     if (k === 'e' || k === ' ') toggleDoors();
     if (k === 't') toggleThermal();
     if (k === 'x') uncoupleRearWagon();
     if (k === 'c') cycleCctvCamera();
   });
   window.addEventListener('keyup', (e) => { state.keys[e.key.toLowerCase()] = false; });
+  window.addEventListener('blur', () => { state.keys = {}; });
 
   window.addEventListener('mousemove', (e) => {
     state.mouseX = (e.clientX / window.innerWidth) * 2 - 1;
     state.mouseY = (e.clientY / window.innerHeight) * 2 - 1;
   });
 
+  // Touch drag changes the seated driver's view without moving the character.
+  let touchAnchor=null;
+  canvas.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='touch') touchAnchor={x:e.clientX,y:e.clientY};
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(e.pointerType!=='touch'||!touchAnchor||state.cctvFullscreen)return;
+    state.mouseX=Math.max(-1,Math.min(1,state.mouseX+(touchAnchor.x-e.clientX)/160));
+    state.mouseY=Math.max(-1,Math.min(1,state.mouseY+(touchAnchor.y-e.clientY)/160));
+    touchAnchor={x:e.clientX,y:e.clientY};
+  });
+  for(const ev of ['pointerup','pointercancel'])canvas.addEventListener(ev,()=>{touchAnchor=null;});
   const raycaster = new THREE.Raycaster();
   window.addEventListener('click', (e) => {
-    if (!state.started) return;
-    initAudio();
+    if (!state.started || state.gameOver || state.cctvFullscreen || e.target !== canvas) return;
+    if (!state.labMode) initAudio();
     const mouse = new THREE.Vector2(
       (e.clientX / window.innerWidth) * 2 - 1,
       -(e.clientY / window.innerHeight) * 2 + 1
@@ -1191,13 +1004,44 @@
     initAudio();
     document.getElementById('overlay').style.display = 'none';
     state.started = true;
+    document.body.classList.add('room-active');
     setupStation(1);
     refreshCCTV();
+    syncViewControls();
     playTone(220, 'triangle', 0.4, 0.08, 330);
   });
 
+  function startInteriorLab() {
+    if (state.started) return;
+    state.started=true;
+    state.labMode=true;
+    state.distanceToStop=0;
+    stationGroup.position.z=0;
+    doorZoneMarker.visible=false;
+    state.wagons.forEach((w,i)=>{
+      const roles=['civilian','electrician','technician','worker'];
+      // Deterministic occupant samples: a fully visible empty/occupied carriage.
+      w.passengers=Array.from({length:i===0?0:Math.min(6,i*2)},(_,j)=>({role:roles[(i+j)%roles.length]}));
+      w.hasMonster=false;
+    });
+    state.camIndex=0;
+    document.getElementById('overlay').style.display='none';
+    document.body.classList.add('room-active','lab-mode');
+    document.getElementById('viewExitLab').hidden=false;
+    tunnelSegments.forEach(item=>{item.rightWall.visible=Math.abs(item.group.position.z)>20;});
+    refreshCCTV();
+    syncViewControls();
+    logMsg('Laboratorio sin amenazas: E puertas, V vista CCTV, C vagón, B ángulo. Arrastra para mirar la cabina.');
+  }
+  document.getElementById('interiorLabBtn').addEventListener('click',startInteriorLab);
+  if(new URLSearchParams(location.search).get('lab')==='interior') startInteriorLab();
+
   function endGame(victory) {
     state.gameOver = true;
+    state.cctvFullscreen=false;
+    document.body.classList.remove('room-active');
+    syncViewControls();
+    document.getElementById('interiorLabBtn').hidden=true;
     const specs = countSpecialists();
     const ov = document.getElementById('overlay');
     ov.style.display = 'flex';
@@ -1234,12 +1078,12 @@
     lastTime = now;
 
     // Mirar más amplio por la cabina (ventana derecha, monitor, relojes)
-    const targetRotY = -state.mouseX * 0.44;
-    const targetRotX = -state.mouseY * 0.16 - 0.05;
+    const targetRotY = -state.mouseX * 1.36;
+    const targetRotX = -state.mouseY * 0.45 - 0.14;
     camera.rotation.y += (targetRotY - camera.rotation.y) * 0.12;
     camera.rotation.x += (targetRotX - camera.rotation.x) * 0.12;
 
-    if (state.started && !state.gameOver) {
+    if (state.started && !state.gameOver && !state.labMode) {
       const specs = countSpecialists();
 
       // --- Acelerador y Freno ---
@@ -1260,17 +1104,6 @@
       } else {
         state.speed = Math.max(0, state.speed - 2.2 * dt);
       }
-
-      // Animar palanca, aguja del velocímetro, limpiaparabrisas y puerta corrediza
-      throttleLever.rotation.x = -state.throttle * 0.45;
-      const speedNorm = Math.min(1, state.speed / 38);
-      needlePivot.rotation.z = 2.1 - speedNorm * 4.2;
-      wiperPivot.rotation.z = Math.sin(now * 0.0022) * 0.7;
-
-      state.doorAnim += ((state.doorsOpen ? 1 : 0) - state.doorAnim) * 0.18;
-      slidingDoorMesh.position.z = -1.6 - state.doorAnim * 1.15;
-
-      camera.position.y = 1.46 + (state.speed > 1 ? Math.sin(now * 0.045) * 0.011 : 0);
 
       if (state.speed > 3 && now - lastClackTime > Math.max(120, 1800 / state.speed)) {
         lastClackTime = now;
@@ -1302,9 +1135,12 @@
       }
 
       // Animar luces del túnel pasando por las ventanas del vagón (en el CCTV)
-      wagonWindowLights.forEach(strip => {
-        strip.position.z += Math.max(0.5, state.speed * 0.85) * dt;
-        if (strip.position.z > 6) strip.position.z = -6;
+      wagonWindowLights.forEach((strip,i) => {
+        const base = interior.seatPositions[i%3];
+        // Reflected tunnel light stays in its window opening and stops with the train.
+        const phase = ((now * .001 * Math.max(.001,state.speed)*.12+i*.31)%1);
+        strip.position.z=base+(phase-.5)*1.15;
+        strip.visible=state.speed>1;
       });
 
       // Balanceo de agarraderas del vagón
@@ -1313,20 +1149,15 @@
         st.rotation.z = Math.sin(now * 0.005 + idx) * swayAmp;
       });
 
-      // Parpadeo de luz dentro del vagón si hay monstruo
-      const activeWagon = state.camIndex !== 'ext' ? state.wagons[state.camIndex] : null;
-      if (activeWagon && activeWagon.hasMonster) {
-        cctvWagonLight.intensity = Math.random() > 0.25 ? 2.2 : 0.25;
-      } else {
-        cctvWagonLight.intensity = 2.0;
-      }
+      // La luz interior es estable: la arquitectura y los pasajeros deben poder observarse.
+      cctvWagonLight.intensity = 2.0;
 
       // Luces andén
       if (state.stationBlackout) {
         stationLight1.intensity = 0;
         stationLight2.intensity = 0;
       } else {
-        stationLight1.intensity = Math.random() > 0.05 ? 2.2 : 0.3;
+        stationLight1.intensity = 2.2;
         stationLight2.intensity = 1.8;
       }
 
@@ -1392,16 +1223,15 @@
           wagonLeds[i].material.color.setHex(0x111111);
         } else if (w.hasMonster) {
           anyMonster = true;
-          wagonLeds[i].material.color.setHex(Math.sin(now * 0.02) > 0 ? 0xff0022 : 0x330005);
+          wagonLeds[i].material.color.setHex(0xda5750);
         } else {
           wagonLeds[i].material.color.setHex(0x80ed99);
         }
       }
 
       if (anyMonster) {
-        const pulse = Math.sin(now * 0.015) > 0;
-        alarmLight.intensity = pulse ? 2.4 : 0.2;
-        alarmBeaconMesh.material.color.setHex(pulse ? 0xff1e38 : 0x3a0008);
+        alarmLight.intensity = 0.12;
+        alarmBeaconMesh.material.color.setHex(0xb74c43);
       } else {
         alarmLight.intensity = 0;
         alarmBeaconMesh.material.color.setHex(0x3a0008);
@@ -1435,60 +1265,83 @@
         state.monsterAttackTimer = 0;
       }
 
-      // --- HUD ---
-      const totalCap = state.wagons.reduce((acc, w) => acc + w.capacity, 0);
-      document.getElementById('uiStop').textContent = `${state.stopIndex} / ${state.maxStops}`;
-      document.getElementById('uiDist').textContent = `${Math.max(0, Math.round(state.distanceToStop))} m`;
-      document.getElementById('uiSpeed').textContent = `${Math.round(state.speed * 3.6)} km/h`;
-      const doorEl = document.getElementById('uiDoorState');
-      doorEl.textContent = state.doorsOpen ? '[ABIERTAS]' : '[CERRADAS]';
-      doorEl.className = state.doorsOpen ? 'accent' : 'good';
-
-      document.getElementById('uiWagons').textContent = state.wagons.length;
-      document.getElementById('uiCap').textContent = `${specs.total} / ${totalCap}`;
-      document.getElementById('uiSaved').textContent = specs.total;
-      document.getElementById('uiElec').textContent = specs.elec;
-      document.getElementById('uiTech').textContent = specs.tech;
-      document.getElementById('uiWork').textContent = specs.work;
-      document.getElementById('uiBat').textContent = `${Math.round(state.battery)}%${state.thermalOn ? ' [ON]' : ''}`;
-
-      const tipEl = document.getElementById('uiMonitorTip');
-      if (state.camIndex === 'ext') {
-        tipEl.textContent = 'CCTV [C]: CÁMARA TRASERA EXTERIOR';
-        tipEl.style.color = '#ffb703';
-      } else if (state.wagons[state.camIndex]) {
-        const cw = state.wagons[state.camIndex];
-        tipEl.textContent = cw.hasMonster
-          ? `CCTV [C]: VAGÓN 0${cw.id} ¡INTRUSO!`
-          : `CCTV [C]: VAGÓN 0${cw.id} (${cw.passengers.length} pax)`;
-        tipEl.style.color = cw.hasMonster ? '#ef233c' : '#80ed99';
-      }
     }
 
-    // --- Render CCTV ---
-    if (state.camIndex === 'ext' || state.wagons.length === 0) {
-      scene.fog = mainFog;
-      headlight.visible = false;
-      cabinGroup.visible = false;
-      trainExteriorGroup.visible = false;
-      renderer.setRenderTarget(cctvTarget);
-      renderer.render(scene, cctvRearCam);
-      cabinGroup.visible = true;
-      trainExteriorGroup.visible = true;
-    } else {
-      scene.fog = null;
-      headlight.visible = false;
-      renderer.setRenderTarget(cctvTarget);
-      renderer.render(scene, cctvWagonCam);
-    }
+    // Physical cabin instruments and doors also update in the harmless lab.
+    const specs = countSpecialists();
+    throttleLever.rotation.x=-state.throttle*.45;
+    needlePivot.rotation.z=Math.PI*(.8333-(Math.min(140,state.speed*3.6)/140)*1.6667);
+    wiperPivot.rotation.z=state.speed>6?Math.sin(now*.0015)*.55:0;
+    state.doorAnim += ((state.doorsOpen?1:0)-state.doorAnim)*Math.min(1,dt*6.5);
+    slidingDoorMesh.position.z=-1.6-state.doorAnim*1.15;
+    interior.setDoors(state.doorAnim);
+    camera.position.y=1.56+(state.speed>1?Math.sin(now*.035)*.006:0);
+    const speedDisplay=Math.round(state.speed*3.6),distDisplay=Math.max(0,Math.round(state.distanceToStop));
+    interior.updateDashboard({speed:speedDisplay,distance:distDisplay,battery:Math.round(state.battery),doors:state.doorsOpen,stop:Math.min(50,state.stopIndex)});
+    document.getElementById('uiStop').textContent=state.labMode?'LAB':Math.min(state.stopIndex,50)+' / '+state.maxStops;
+    document.getElementById('uiDist').textContent=distDisplay+' m';
+    document.getElementById('uiSpeed').textContent=speedDisplay+' km/h';
+    const doorEl=document.getElementById('uiDoorState');
+    doorEl.textContent=state.doorsOpen?'[ABIERTAS]':'[CERRADAS]'; doorEl.className=state.doorsOpen?'accent':'good';
+    document.getElementById('uiWagons').textContent=state.wagons.length;
+    document.getElementById('uiCap').textContent=specs.total+' / '+state.wagons.reduce((n,w)=>n+w.capacity,0);
+    document.getElementById('uiSaved').textContent=specs.total;
+    document.getElementById('uiElec').textContent=specs.elec;
+    document.getElementById('uiTech').textContent=specs.tech;
+    document.getElementById('uiWork').textContent=specs.work;
+    document.getElementById('uiBat').textContent=Math.round(state.battery)+'%'+(state.thermalOn?' [ON]':'');
+    const tipEl=document.getElementById('uiMonitorTip');
+    const cw=state.camIndex!=='ext'?state.wagons[state.camIndex]:null;
+    const info='CCTV [C]: '+cameraLabel()+(cw?' ('+cw.passengers.length+' pax)':'');
+    if(tipEl.textContent!==info)tipEl.textContent=info;
+    const header=document.getElementById('cameraHeader');
+    if(header.textContent!==cameraLabel())header.textContent=cameraLabel();
+    if(state.labMode) wagonWindowLights.forEach(l=>{l.visible=false;});
 
-    // --- Render Principal (Cabina) ---
-    scene.fog = mainFog;
-    headlight.visible = true;
-    renderer.setRenderTarget(null);
-    renderer.render(scene, camera);
+    // Render the selected channel at its native aspect ratio. For an expanded
+    // view use the viewport aspect and no second render of the monitor.
+    const useRear=state.camIndex==='ext'||!state.wagons.length;
+    const selectedCamera=useRear?cctvRearCam:cctvWagonCam;
+    function renderCCTV(target,aspect){
+      const priorAspect=selectedCamera.aspect;
+      selectedCamera.aspect=aspect;selectedCamera.updateProjectionMatrix();
+      const oldFog=scene.fog;
+      scene.fog=useRear?mainFog:null;
+      // Hide everything except the intended set. No light or geometry from the
+      // cab leaks into CCTV, and the monitor cannot sample its own render target.
+      cabinGroup.visible=false;trainExteriorGroup.visible=false;headlight.visible=false;
+      cctvWagonGroup.visible=!useRear;
+      tunnelGroup.visible=useRear;stationGroup.visible=useRear;
+      renderer.setRenderTarget(target);
+      renderer.render(scene,selectedCamera);
+      selectedCamera.aspect=priorAspect;selectedCamera.updateProjectionMatrix();
+      cabinGroup.visible=true; trainExteriorGroup.visible=true; headlight.visible=true;
+      cctvWagonGroup.visible=true;tunnelGroup.visible=true;stationGroup.visible=true;
+      scene.fog=oldFog;
+    }
+    if(state.cctvFullscreen){
+      renderCCTV(null,camera.aspect);
+    }else{
+      renderCCTV(cctvTarget,448/280);
+      cctvWagonGroup.visible=false;
+      renderer.setRenderTarget(null);renderer.render(scene,camera);
+      cctvWagonGroup.visible=true;
+    }
   }
 
+  if (new URLSearchParams(location.search).get('lab') === 'interior') {
+    window.PARADA50_INTERIOR_LAB = {
+      snapshot: () => ({
+        labMode:state.labMode, wagon:state.camIndex==='ext'?'ext':state.wagons[state.camIndex]?.id,
+        angle:state.cctvAngle, expanded:state.cctvFullscreen, doors:state.doorsOpen,
+        doorFraction:state.doorAnim, doorLeaves:interior.doorLeaves.map(d=>({side:d.side,offset:d.mesh.position.z-d.closedZ})),
+        speed:state.speed, stop:state.stopIndex, passengerCounts:state.wagons.map(w=>w.passengers.length),
+        cameraPosition:camera.position.toArray(), canvas:[renderWidth,renderHeight],
+        drawCalls:renderer.info.render.calls, triangles:renderer.info.render.triangles
+      })
+    };
+  }
+  syncViewControls();
   requestAnimationFrame(animate);
 })();
 </script>

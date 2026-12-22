@@ -1,0 +1,120 @@
+/* Headless geometry & state tests. Use the exact Three.js r128 dependency:
+ * node tests/interior-smoke.cjs /absolute/path/to/three.min.js
+ * or npm install --no-save three@0.128.0, then node tests/interior-smoke.cjs
+ * No WebGL renderer is mocked as "visual proof": geometry and logic only.
+ */
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const base = path.resolve(__dirname,'..');
+const THREE = Object.assign({}, require(process.argv[2] || 'three'));
+assert.equal(THREE.REVISION,'128','The check must use Three.js r128');
+let activeScene, activeCamera, renderArgs=[], raf=null, now=0;
+class RendererStub {
+  constructor(){this.info={render:{calls:0,triangles:0}};}
+  setPixelRatio(){}
+  setSize(w,h){this.width=w;this.height=h;}
+  setRenderTarget(t){this.target=t;}
+  render(scene,cam){
+    activeScene=scene;activeCamera=cam;scene.updateMatrixWorld(true);cam.updateMatrixWorld(true);
+    renderArgs.push({target:this.target,cam,cab:scene.getObjectByName('Driver cab')?.visible,wagon:scene.getObjectByName('CCTV carriage set')?.visible});
+    let n=0;scene.traverseVisible(o=>{if(o.isMesh||o.isSprite)n++;});this.info.render.calls=n;
+  }
+}
+THREE.WebGLRenderer=RendererStub;
+const noop=()=>{};
+const ctx2d=new Proxy({getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4)}),putImageData:noop},{get:(o,k)=>k in o?o[k]:noop});
+function element(id){
+ const handlers={};const obj={id,value:'',textContent:'',innerHTML:'',style:{},dataset:{},hidden:false,
+  addEventListener:(type,cb)=>{(handlers[type]??=[]).push(cb)},setAttribute:(k,v)=>{obj[k]=v},
+  getContext:()=>ctx2d,trigger:(type,event={})=>(handlers[type]||[]).forEach(fn=>fn(event)),
+  querySelector:()=>element('nested'),className:'',tagName:'DIV'};
+ return obj;
+}
+function harness(query){
+ const ui=new Map(), listeners={},classes=new Set();
+ const document={
+  getElementById:id=>{if(!ui.has(id))ui.set(id,element(id));return ui.get(id)},
+  createElement:type=>element(type),
+  body:{classList:{toggle:(k,b)=>b?classes.add(k):classes.delete(k),add:(...k)=>k.forEach(x=>classes.add(x)),remove:(...k)=>k.forEach(x=>classes.delete(x))}}
+ };
+ const location={search:query,href:'http://localhost/index.html'+query,assign:noop,reload:noop};
+ const world={console, THREE, document, location, URL, URLSearchParams, performance:{now:()=>now},
+  innerWidth:1280,innerHeight:720,addEventListener:(t,fn)=>{(listeners[t]??=[]).push(fn)},
+  requestAnimationFrame:fn=>{raf=fn;},Math,Uint8ClampedArray};
+ world.window=world;
+ vm.createContext(world);
+ vm.runInContext(fs.readFileSync(path.join(base,'train-interior.js'),'utf8'),world,{filename:'train-interior.js'});
+ const source=fs.readFileSync(path.join(base,'index.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+ vm.runInContext(source,world,{filename:'index.html:inline'});
+ function frames(n){for(let i=0;i<n;i++){const run=raf;assert.ok(run);now+=16.6667;renderArgs=[];run(now);}}
+ function key(k,type='keydown'){(listeners[type]||[]).forEach(fn=>fn({key:k,repeat:false,preventDefault:noop,target:{tagName:'BODY'}}));}
+ function click(id){document.getElementById(id).trigger('click');}
+ function snap(){return world.PARADA50_INTERIOR_LAB?.snapshot();}
+ function text(id){return document.getElementById(id).textContent;}
+ function resize(w,h){world.innerWidth=w;world.innerHeight=h;(listeners.resize||[]).forEach(fn=>fn());frames(1);}
+ return {world,frames,key,click,snap,text,resize,classes};
+}
+let count=0;function test(name,fn){fn();count++;console.log('PASS',name)}
+const h=harness('?lab=interior');h.frames(10);
+const cab=activeScene.getObjectByName('Driver cab'),wagon=activeScene.getObjectByName('CCTV carriage set');
+test('Separate 3D cab and CCTV carriage with batch geometry',()=>{
+ assert.ok(cab&&wagon);assert.equal(wagon.position.x,1000);
+ assert.ok(cab.children.some(o=>o.isInstancedMesh));assert.ok(wagon.children.some(o=>o.isInstancedMesh));
+});
+test('Lab is stationary and populates four deterministic channels',()=>{
+ const s=h.snap();assert.equal(s.labMode,true);assert.equal(s.speed,0);assert.equal(s.stop,1);assert.equal(s.wagon,1);
+ assert.equal(s.passengerCounts.join(','),'0,2,4,6');assert.equal(h.classes.has('lab-mode'),true);
+});
+test('Cab actually renders and CCTV pass excludes cabin',()=>{
+ assert.equal(renderArgs.length,2);assert.equal(renderArgs[0].cab,false);assert.equal(renderArgs[0].wagon,true);assert.equal(renderArgs[1].cab,true);assert.equal(renderArgs[1].wagon,false);
+});
+test('Camera starts at seated driver position and viewport scales',()=>{
+ assert.equal(h.snap().cameraPosition[1],1.56);assert.equal(h.snap().canvas.join(','),'1280,720');
+ h.resize(390,844);assert.equal(h.snap().canvas.join(','),'390,844');h.resize(1280,720);
+});
+test('CCTV opens and avoids double render',()=>{
+ h.key('v');h.frames(2);assert.equal(h.snap().expanded,true);assert.equal(renderArgs.length,1);
+ assert.equal(activeCamera.position.x,1000.91);assert.equal(renderArgs[0].cab,false);assert.equal(renderArgs[0].wagon,true);
+});
+test('Reverse CCTV angle uses opposite end',()=>{
+ h.key('b');h.frames(1);assert.equal(h.snap().angle,1);assert.equal(activeCamera.position.x,999.09);
+ assert.ok(activeCamera.position.z>0);
+});
+test('Channel selection reads actual occupant count',()=>{
+ h.key('c');h.frames(1);assert.equal(h.snap().wagon,2);
+ assert.equal(wagon.getObjectByName('Visible passengers').children.length,2);
+ h.key('c');h.key('c');h.frames(1);assert.equal(h.snap().wagon,4);
+ assert.equal(wagon.getObjectByName('Visible passengers').children.length,6);
+ assert.ok(h.text('cameraHeader').includes('VAGÓN 04'));
+});
+test('Opening doors shifts only right-side leaves, no boarding in lab',()=>{
+ h.key('e');h.frames(120);let s=h.snap();assert.equal(s.doors,true);assert.ok(s.doorFraction>.999);
+ assert.ok(s.doorLeaves.filter(d=>d.side===1).every(d=>Math.abs(d.offset)>.63));
+ assert.ok(s.doorLeaves.filter(d=>d.side===-1).every(d=>d.offset===0));
+ assert.equal(s.passengerCounts.join(','),'0,2,4,6');
+});
+test('Closing returns all door leaves to closed positions',()=>{
+ h.key('e');h.frames(120);const s=h.snap();assert.equal(s.doors,false);
+ assert.ok(s.doorLeaves.every(d=>Math.abs(d.offset)<.001));
+});
+test('Exterior channel hides interior and wraps',()=>{
+ h.key('c');h.frames(1);assert.equal(h.snap().wagon,'ext');assert.equal(renderArgs[0].wagon,false);
+ h.key('c');h.frames(1);assert.equal(h.snap().wagon,1);
+});
+test('Escape restores cabin view, lab cannot accidentally detach wagons',()=>{
+ h.key('Escape');h.frames(1);assert.equal(h.snap().expanded,false);
+ h.key('x');h.frames(1);assert.equal(h.snap().passengerCounts.length,4);
+});
+test('Lab remains at station after simulated driving input',()=>{
+ h.key('w');h.frames(180);h.key('w','keyup');assert.equal(h.snap().speed,0);assert.equal(h.snap().stop,1);
+});
+test('Normal game starts, accelerates, brakes and opens CCTV',()=>{
+ const game=harness('');game.click('startBtn');
+ game.key('w');game.frames(120);game.key('w','keyup');assert.ok(parseInt(game.text('uiSpeed'))>0);
+ game.key('s');game.frames(180);game.key('s','keyup');assert.equal(game.text('uiSpeed'),'0 km/h');
+ game.key('v');game.frames(1);assert.equal(game.classes.has('cctv-view'),true);
+});
+console.log(count+' checks passed with real Three.js geometry; WebGL pixels and device FPS were not tested.');
