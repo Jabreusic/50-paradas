@@ -52,11 +52,13 @@ class Actor{
   }));
   this.seat=this.legs[0].ankle.y+this.legs[0].b.length()-.097;
  }
- pose(t,mode,k,mood='auto',velocity){
+ pose(t,mode,k,mood='auto',velocity,limp=false){
   const {b,base:f,index:i}=this,p=profiles[i],g=gait(mode,this.height,velocity),{move,run}=g;
   const u=(t/g.d)%1,phase=u*TAU,breath=sin(TAU*t/(4.4-.12*i)+i),wait=mode==='wait',sit=mode==='sit',turn=mode==='turn';
   const a=k*(.86+.14*sin(t*1.8+p[5])), sway=sin(phase),cycle=cos(phase);
-  const sideMove=move?.027*sway:wait?.045*sin(phase):.004*breath;
+  // Offload the right leg during support. IK still plants both soles.
+  const relief=limp&&move?max(0,-sin(phase+.35)):0;
+  const sideMove=.044*relief+(move?.027*sway:wait?.045*sin(phase):.004*breath);
   const turnPhase=u*8,progress=x=>ease((x-.08)/.84);
   let yaw=0;
   if(turn)yaw=(Math.floor(turnPhase)+progress(turnPhase%1))*PI/4;
@@ -66,7 +68,7 @@ class Actor{
   pelvis.rotation.set(0,yaw+(move?-.085*cycle:0),move?-.043*sway:.02*breath,'YXZ');
   const bend=(i===2?.042:0)+(run?.26:move?.062:sit?.11:.004)+a*(i===2&&!sit?.42:.1);
   const twist=(move?.12*cycle:wait?.1*sin(phase):0)+a*(sit?.12:.34)*sin(3*t+p[5]);
-  b.Spine.rotation.set(bend*.45+.01*breath,twist*.68,-sideMove*.9+a*p[1]*.42);
+  b.Spine.rotation.set(bend*.45+.01*breath,twist*.68,-sideMove*.9-.092*relief+a*p[1]*.42);
   b.Spine1.rotation.set(bend*.35,twist*.55,a*.1*sin(t*1.4));
   b.Spine2.rotation.set(bend*.2-.023*breath,twist*.34,-a*p[1]*.63);
   b.Spine2.scale.set(1+.009*breath,1+.005*breath,1+.014*breath);
@@ -81,7 +83,7 @@ class Actor{
    if(!move)foot.stance=true;
    const dest=V(dx,ankle.y,ankle.z);
    if(move){
-    dest.z+=foot.z;dest.y+=foot.h;
+    dest.z+=foot.z;dest.y+=foot.h*(limp&&j===1?.52:1);
     dest.x+=a*(j?-.05:.06)*foot.h*5;
    }else if(sit){
     dest.z+=L.length()+side*.065;dest.x*=1.13;
@@ -100,7 +102,7 @@ class Actor{
    maxY=min(maxY,dest.y-hipOffset.y+sqrt(max(.001,(L.length()+R.length()-.001)**2-x*x-z*z)));
    return {s,j,side,L,R,hipOffset,dest,yawF,foot};
   });
-  pelvis.position.y=min(maxY,f.Hips.y+(sit?this.seat+.089-f.LeftUpLeg.y-f.Hips.y:move?(run?-.048:-.019)-(run?.068:.024)*cos(phase*2-(run?2.1:.42)):.0018*breath-.004));
+  pelvis.position.y=min(maxY,f.Hips.y-.044*relief+(sit?this.seat+.089-f.LeftUpLeg.y-f.Hips.y:move?(run?-.048:-.019)-(run?.068:.024)*cos(phase*2-(run?2.1:.42)):.0018*breath-.004));
   this.contacts=[];
   for(const {s,j,side,L,R,hipOffset,dest,yawF,foot} of targets){
    const delta=dest.clone().sub(pelvis.position).sub(hipOffset);

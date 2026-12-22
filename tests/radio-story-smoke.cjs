@@ -56,7 +56,7 @@ for(let seed=0;seed<50;seed++){
  const r=new Route({automatic:true,random:()=>((x=Math.imul(x,1664525)+1013904223)>>>0)/4294967296});
  r.story=new RadioStory();r.next();
  for(let i=0;i<12000&&r.phase!=='finished';i++){
-   r.tick(.12);
+   r.tick(.12,Infinity,!!r.chase); // perfect play: UV repels the tunnel chase
    if(r.story.pending&&r.elapsed>2)r.story.choose((r.target+seed)%2);
    if(r.canClose&&!r.actors.some(a=>!a.data.isMimic&&a.status==='approach'))r.close();
  }

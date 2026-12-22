@@ -83,7 +83,7 @@
      dt=clamp(Number.isFinite(dt)?dt:0,0,.15);clock+=dt;elapsed+=dt;
      const v=Number.isFinite(velocity)?Math.max(0,velocity/scale):1.65*walk;
      const mode=seated?'sit':walk>.12&&v>.16?(v>2.55?'run':'walk'):'wait';
-     const anomaly=clamp(Number.isFinite(cue.anomaly)?cue.anomaly:data.isMimic?(data.reveal==='subtle'?.42:.83): data.gait&&data.gait!=='normal'?.10:0,0,1);
+     const anomaly=!data.isMimic?0:clamp(Number.isFinite(cue.anomaly)?cue.anomaly:(data.reveal==='subtle'?.42:.83),0,1);
      const strike=clamp(cue.strike||0,0,1);
      const moving=mode==='walk'||mode==='run',g=root.P50GameMotion.gait(mode,motion.height,v);
      if(moving)cycle+=dt/g.d;
@@ -91,7 +91,7 @@
      const change=mode!==lastMode;
      if(!change&&dt>0&&elapsed<limit&&Math.abs(strike-lastStrike)<.10&&Math.abs(anomaly-lastAnomaly)<.08)return;
      elapsed=0;lastMode=mode;lastAnomaly=anomaly;lastStrike=strike;
-     motion.pose(moving?cycle*g.d:clock,mode,anomaly,strike>.04?'stress':'auto',moving?v:undefined);
+     motion.pose(moving?cycle*g.d:clock,mode,anomaly,strike>.04?'stress':'auto',moving?v:undefined,!data.isMimic&&data.gait==='limp');
      if(strike>.01&&!seated)motion.strike(strike,cue.hand==='Left'?'Left':'Right');
      // The floor remains the reference; the adapted seated pose already keeps
      // shoes grounded. Lift very short models just enough to meet the bench.

@@ -241,6 +241,9 @@
     #routeRows{max-height:26vh;overflow:auto;background:#121c19;text-align:left;}
     #routeRows div{padding:7px;border-bottom:1px solid #34443e;}
     #routeRows b{color:#d8c98f;}
+    body.door-only.pursuit #routeButtons{grid-template-columns:1fr}
+    body.door-only.pursuit #routeButtons button:not(#routeUV),
+    body.door-only.pursuit #routeStatus{display:none}
   </style>
   <link rel="stylesheet" href="dispatch.css?v=13">
 </head>
@@ -358,10 +361,10 @@
 <script src="laboratorio-humanos/vendor/three.min.js"></script>
 <script src="laboratorio-humanos/vendor/GLTFLoader.js"></script>
 <script src="laboratorio-humanos/vendor/SkeletonUtils.js"></script>
-<script src="passenger-motion.js?v=06"></script>
-<script src="human-passengers.js?v=07"></script>
+<script src="passenger-motion.js?v=14"></script>
+<script src="human-passengers.js?v=14"></script>
 <script src="train-interior.js?v=06"></script>
-<script src="station-inspection.js?v=012"></script>
+<script src="station-inspection.js?v=14"></script>
 <script src="sound.js"></script>
 <script src="radio-story.js?v=012"></script>
 <script src="radio-voices.js?v=02" defer></script>
@@ -819,7 +822,7 @@
   function syncMission(){
     if(!state.doorOnly||state.labMode)return;
     const alive=Math.max(0,route.rescued-state.lostPassengers),goal=route.rescueTarget,report=route.lastReport;
-    const show=!!report&&(route.phase==='departing'||route.phase==='travel'||route.phase==='passing'||route.phase==='finished');
+    const show=!!report&&!route.chase&&(route.phase==='departing'||route.phase==='travel'||route.phase==='passing'||route.phase==='finished');
     const key=[alive,goal,route.left,state.lostPassengers,report?.stop,show].join('|');
     if(key===missionKey)return;missionKey=key;
     document.getElementById('uiRescued').textContent=alive+' / '+goal;
@@ -835,7 +838,7 @@
     const uv=document.getElementById('routeUV');
     if(!state.doorOnly){uv.setAttribute('aria-pressed',String(state.thermalOn));return;}
     const battery=state.uvBattery,charge=Math.floor(battery.charge);
-    const available=state.started&&!state.gameOver&&(route.atStation||route.phase==='departing');
+    const available=state.started&&!state.gameOver&&(route.atStation||route.phase==='departing'||!!route.chase);
     const disabled=!available||(!battery.active&&(battery.locked||battery.charge<12));
     const purgeAvailable=state.started&&!state.gameOver&&
       route.canPurge&&
@@ -853,7 +856,16 @@
     for(const e of events){
       if(state.gameOver)break;
       sound.event(e);
-      if(e.type==='departed'){
+      if(e.type==='ambush'){
+        sound.loss();
+      }else if(e.type==='chaseEnd'){
+        if(runner){scene.remove(runner);runner.userData.actor.dispose();runner=null;}
+        tailLight.intensity=0;offUV();state.camIndex=0;
+        if(e.result==='caught'){
+          completeBoard(e.candidate);sound.detach();
+          logMsg('Forzó la puerta trasera. Hay un intruso a bordo.',true);
+        }else{sound.purge();logMsg('Lo perdiste en el túnel.',true);}
+      }else if(e.type==='departed'){
         state.stopIndex=e.target;offUV();
         logMsg('En camino a la parada '+String(e.target).padStart(2,'0')+'.');
       }else if(e.type==='arrived'){
@@ -945,7 +957,7 @@
   function toggleThermal() {
     if (!state.started || state.gameOver || state.paused) return;
     if(state.doorOnly){
-      if(!route.atStation&&route.phase!=='departing')return;
+      if(!route.atStation&&!route.chase&&route.phase!=='departing')return;
       if(!state.uvBattery.toggle()){logMsg('UV recargando. Espera un momento.');return;}
       state.thermalOn=state.uvBattery.active;
       sound.click();syncUV();return;
@@ -1016,9 +1028,11 @@
   function syncRouteControls(){
     const lab=state.labMode,phase=route.phase;
     const visible=route.atStation?route.visibleCount:0;
-    const key=[lab,phase,visible,route.target,route.stop,state.doorsOpen,state.gameOver,state.wagons.length,freeSeats()].join('|');
+    const key=[lab,phase,visible,route.target,route.stop,state.doorsOpen,state.gameOver,!!route.chase,state.wagons.length,freeSeats()].join('|');
     if(key===routeUiKey)return;routeUiKey=key;
-    document.body.classList.toggle('in-transit',state.doorOnly&&!lab&&['travel','passing','departing'].includes(phase));
+    const chasing=phase==='travel'&&!!route.chase;
+    document.body.classList.toggle('pursuit',chasing);
+    document.body.classList.toggle('in-transit',state.doorOnly&&!lab&&!chasing&&['travel','passing','departing'].includes(phase));
     const labels={ready:'LISTO PARA PARTIR',travel:'EN TRAYECTO A '+String(route.target).padStart(2,'0'),opening:'ABRIENDO PUERTAS',open:'PUERTAS ABIERTAS',closing:'CERRANDO PUERTAS',sealed:'PUERTAS CERRADAS',departing:'SALIENDO DE LA ESTACIÓN',passing:'ESTACIÓN INFESTADA · SIN PARADA',finished:'RECORRIDO COMPLETADO'};
     document.getElementById('uiRoutePhase').textContent=lab?'LABORATORIO SIN AMENAZAS':labels[phase];
     document.getElementById('uiQueue').textContent=lab?'Cámaras de prueba':(route.atStation?visible+' a la vista':route.reports.length+' / '+state.maxStops);
@@ -1073,7 +1087,7 @@
     if(buffs!==lastBuffs){
       lastBuffs=buffs;ui('storyBuffs').hidden=!buffs;ui('storyBuffs').textContent=buffs;
     }
-    const visible=inTunnel&&scene&&route.elapsed>=1.5&&route.duration-route.elapsed>2.1;
+    const visible=inTunnel&&!route.chase&&scene&&route.elapsed>=1.5&&route.duration-route.elapsed>2.1;
     const key=visible?scene.stop+'-'+!!scene.answer:'';
     if(key===lastRadio)return;
     lastRadio=key;
@@ -1413,6 +1427,67 @@
     }
     if(!state.doorOnly)interior.updateDashboard({speed,distance:dist,battery:Math.round(state.battery),doors:state.doorsOpen,stop:Math.min(50,state.stopIndex)});
   }
+  const cutCam=new THREE.PerspectiveCamera(53,1,.06,38);
+  const tailLight=new THREE.PointLight(0xffad82,0,9);
+  scene.add(tailLight);
+  let runner=null,storyCar=0;
+  function renderEncounter(dt,now){
+    const attack=route.attack;
+    if(attack&&route.phase==='departing'){
+      const x=attack.x+route.stationOffset,z=attack.z;
+      cutCam.aspect=camera.aspect;cutCam.updateProjectionMatrix();
+      cutCam.position.set(x+2.65,2.15,z+.92);
+      cutCam.lookAt(x+.15,.52,z-.22);
+      renderer.setRenderTarget(null);renderer.render(doorRig.scene,cutCam);
+      return 'attack';
+    }
+    if(route.phase!=='travel')return false;
+    const c=route.chase,story=route.story?.current;
+    if(!c&&(!story||route.duration-route.elapsed<=2.1))return false;
+    stationGroup.position.z=-route.distance;
+    for(const {group,rightWall} of tunnelSegments){
+      group.position.z+=state.speed*dt;
+      if(group.position.z>48)group.position.z-=NUM_SEGMENTS*SEGMENT_LEN;
+      rightWall.visible=true;
+    }
+    if(c){
+      if(!runner){
+        runner=ParadaInspection.makePassenger(THREE,c.data);
+        scene.add(runner);sound.detach();
+      }
+      const lit=state.thermalOn;
+      if(c.time>=(c.nextStep||0)){
+        sound.foot(true,Math.max(0,1-c.distance/24));
+        c.nextStep=c.time+(lit?.46:.23);
+      }
+      runner.position.set(.24*Math.sin(c.time*3),0,2.8+c.distance);
+      runner.rotation.set(lit?-.15:0,Math.PI,lit?.1:0,'YXZ');
+      runner.userData.actor.pose(dt,1,false,lit?1.4:5,{anomaly:1,strike:lit?.94:0});
+      runner.userData.actor.uv?.(lit,1);
+      tailLight.position.set(0,2,runner.position.z-1.8);
+      tailLight.color.setHex(lit?0x9675ff:0xffb297);tailLight.intensity=lit?6:2.6;
+      cctvRearCam.lookAt(0,.2,12);
+      cctvRearCam.fov=43;cctvRearCam.updateProjectionMatrix();
+      state.camIndex='ext';
+      logMsg('EL PERSEGUIDOR · VÍA TRASERA · '+Math.ceil(c.distance)+' m · '+(lit?'Deslumbrando '+Math.floor(c.exposure/1.25*100)+'%':'¡Activa la UV! [U]'),true);
+      return 'rear';
+    }
+    if(storyCar!==story.stop){
+      storyCar=story.stop;
+      state.camIndex=Math.max(0,state.wagons.findIndex(w=>w.passengers.length));
+      refreshCCTV();
+      interior.setCamera(cctvWagonCam,0);
+      cctvWagonCam.lookAt(1000,-.45,1);
+      cctvWagonCam.fov=62;cctvWagonCam.updateProjectionMatrix();
+    }
+    const wagon=story.voice.startsWith('Simón')||story.stop===29;
+    for(const person of cctvPassengerSprites.children)person.userData.actor.pose(dt,0,person.userData.seated);
+    if(wagon)return 'wagon';
+    interior.updateDashboard({speed:Math.round(state.speed*3.6),distance:Math.round(route.distance),battery:Math.round(state.battery),doors:false,stop:route.target});
+    camera.position.y=1.56+.006*Math.sin(now*.035);
+    return 'cab';
+  }
+
   function animate(now) {
     requestAnimationFrame(animate);
     const dt = Math.max(0,Math.min(0.12, (now - lastTime) / 1000));
@@ -1428,7 +1503,7 @@
 
     if (state.started && !state.gameOver && !state.labMode) {
       const previousSpeed=state.speed;
-      const events=route.tick(dt,freeSeats());
+      const events=route.tick(dt,freeSeats(),state.thermalOn);
       state.speed=route.speed;
       state.distanceToStop=route.distance;
       state.throttle=Math.abs(state.speed-previousSpeed)<.001?0:state.speed>previousSpeed?1:-1;
@@ -1441,8 +1516,7 @@
       }
       sound.tick(route,dt);
       updateSteps();
-      // The inspection channel is a separate set. Skip hidden cab, carriage
-      // and rear-camera work for the entire automatic route.
+
       if(state.doorOnly){
 
         const story=route.story;
@@ -1454,7 +1528,17 @@
         syncUV();syncMission();syncRouteControls();updateRouteHud();
         state.doorAnim=route.doorFraction;
         doorRig.update(route,dt,state.thermalOn,true);
-        renderDoor(null,camera.aspect);
+        const view=renderEncounter(dt,now);
+        if(!view){renderDoor(null,camera.aspect);return;}
+        if(view==='attack')return;
+        if(view==='rear'||view==='wagon'){
+          renderCCTV(null,camera.aspect);
+        }else{
+          renderCCTV(cctvTarget,448/280);renderDoor(doorTarget,512/320);
+          cctvWagonGroup.visible=false;
+          renderer.setRenderTarget(null);renderer.render(scene,camera);
+          cctvWagonGroup.visible=true;
+        }
         return;
       }
       stationGroup.position.z=-state.distanceToStop;
@@ -1543,9 +1627,9 @@
 
     // Render the selected channel at its native aspect ratio. For an expanded
     // view use the viewport aspect and no second render of the monitor.
-    const useRear=state.camIndex==='ext'||!state.wagons.length;
-    const selectedCamera=useRear?cctvRearCam:cctvWagonCam;
     function renderCCTV(target,aspect){
+      const useRear=state.camIndex==='ext'||!state.wagons.length;
+      const selectedCamera=useRear?cctvRearCam:cctvWagonCam;
       const priorAspect=selectedCamera.aspect;
       selectedCamera.aspect=aspect;selectedCamera.updateProjectionMatrix();
       const oldFog=scene.fog;

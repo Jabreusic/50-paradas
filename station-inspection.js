@@ -29,7 +29,7 @@
   // A disguise never swaps models or changes the passenger identity. The same
   // rig slowly changes posture, face and limbs as distance decreases.
   function revealStrength(data,distance){
-    if(!data.isMimic)return data.gait&&data.gait!=='normal'?.10:0;
+    if(!data.isMimic)return 0;
     const d=Math.max(0,distance),t=smooth(clamp((7.3-d)/5.9,0,1));
     if(data.reveal==='visible')return lerp(.42,.96,t);
     if(data.reveal==='subtle')return lerp(.015,.42,t);
@@ -157,6 +157,11 @@
         return {stop:i+1,kind,people:scenarioPassengers(i+1,kind,random)};
       }):[];
       this.rescueTarget=this.manifest.reduce((n,s)=>n+s.people.filter(p=>!p.isMimic).length,0);
+      // Three sightings in playable stations, independent of the manifest.
+      const platforms=this.manifest.filter(s=>s.stop>=2&&!['infested','late-civilian','late-monster','empty'].includes(s.kind));
+      this.sightings=platforms.filter((_,i)=>[0,2,4].includes(i)).map(s=>s.stop);
+      this.watcher={...makePursuer(7),id:'quieto',modelIndex:2,uvSignal:1};
+      this.chase=null;this.attack=null;
       this.reports=[];this.rescued=0;this.infiltrated=0;this.lastReport=null;
       this.stop=0;this.target=0;this.phase='ready';this.elapsed=0;this.duration=0;
       this.distance=0;this.speed=0;this.totalDistance=0;this.stationElapsed=0;
@@ -186,7 +191,7 @@
     next(){
       if(!this.canDepart)return false;
       const left=this.actors.filter(a=>(a.status==='approach'||a.status==='waiting')&&!a.data.isMimic).length;
-      if(!this.automatic)this.left+=left;this.actors=[];this.doorFraction=0;this.departureStrike=null;
+      if(!this.automatic)this.left+=left;this.actors=[];this.doorFraction=0;this.departureStrike=null;this.attack=null;
       if(this.stop>=this.maxStops){
         this.distance=0;this.speed=0;this.begin('finished');this.events.push({type:'finished',left});return true;
       }
@@ -196,6 +201,7 @@
         this.kind=this.manifest[this.target-1].kind;this.stationElapsed=0;
         this.prepareAutomatic(this.target);
       }
+
       const longLeg=this.story?.duration(this.target);
       this.begin('travel',longLeg||(this.automatic?3.4+(this.target%3)*.30:8.8+(this.target%3)*.65));
       if(longLeg)this.story.begin(this.target,{left:this.left,lost:this.losses||0});
@@ -207,7 +213,7 @@
       this.events.push({type:'departed',target:this.target,left});return true;
     }
     advanceRadio(){
-      if(this.phase!=='travel'||!this.story?.current?.answer)return false;
+      if(this.chase||this.phase!=='travel'||!this.story?.current?.answer)return false;
       // Jump only in the unoccupied tunnel. Keep the entire platform approach.
       this.elapsed=Math.max(this.elapsed,this.duration-3.2);
       return true;
@@ -277,15 +283,25 @@
       this.recordReport();
       // At the instant of sealing, the train starts moving. The remaining
       // closest mimic can chase the moving door, reach it and land ONE hit.
-      const outside=this.visualActors().filter(p=>p.status==='approach'||p.status==='waiting'||p.status==='exiting');
+      const outside=this.platformActors().filter(p=>p.status==='approach'||p.status==='waiting'||p.status==='exiting');
       const candidates=outside.filter(p=>p.data.isMimic).sort((a,b)=>b.z-a.z);
+      const runner=candidates.find(p=>p.data.trustTail||this.kind==='late-monster');
+      if(runner&&this.stop<this.maxStops)this.chase={data:runner.data,distance:18,time:0,exposure:0};
+      const victim=outside.filter(p=>!p.data.isMimic).sort((a,b)=>b.z-a.z)[0]||
+        this.actors.filter(a=>!a.data.isMimic&&a.status==='approach').map(a=>({data:a.data,x:a.startX,z:a.startZ}))[0];
+      if(victim){
+        const hunter=candidates.find(p=>p!==runner&&Math.hypot(p.x-victim.x,p.z-victim.z)<3);
+        const x=clamp(victim.x,-2,2),z=clamp(victim.z,-13,-1.25);
+        this.attack={victim:victim.data,hunter:hunter?.data||{...makePursuer(this.stop),id:'ambush-'+this.stop},
+          x,z,fromX:hunter?.x??x-1.85,fromZ:hunter?.z??z-1.25};
+      }
       const lastMonster=outside.length>0&&outside.every(p=>p.data.isMimic)?candidates[0]:null;
       this.departureStrike=null;
       if(lastMonster){
         const reach=clamp(Math.hypot(lastMonster.x,lastMonster.z+.66)/7.2,.14,2.2);
         this.departureStrike={id:lastMonster.data.id,x:lastMonster.x,z:lastMonster.z,reach,hitAt:reach+.23,hit:false};
       }
-      this.speed=.75;this.begin('departing',this.departureStrike?Math.max(1.25,this.departureStrike.hitAt+.42):1.15);
+      this.speed=.75;this.begin('departing',this.attack?2.15:this.departureStrike?Math.max(1.25,this.departureStrike.hitAt+.42):1.15);
       this.events.push({type:'pullingAway',stop:this.stop});
     }
     // UV purge: an infiltrator driven out of the carriage flees onto the
@@ -310,7 +326,19 @@
       this.begin('closing',Math.max(.30,CLOSE_TIME*this.closingFrom));
       this.events.push({type:'closing'});return true;
     }
-    tick(dt,freeSeats=Infinity){
+    // A separate stretch of track precedes the next radio scene.
+    pursue(dt,lit){
+      const c=this.chase;
+      if(!c||this.phase!=='travel')return;
+      c.time+=dt;
+      c.exposure=Math.max(0,c.exposure+dt*(lit?1:-.35));
+      c.distance+=dt*(lit?5:-3.2);
+      if(c.exposure>=1.25||c.distance<=2||c.time>=9){
+        this.chase=null;
+        return c.distance<=2?'caught':'escaped';
+      }
+    }
+    tick(dt,freeSeats=Infinity,lit=false){
       if(!Number.isFinite(dt)||dt<0)return [];
       let remaining=dt;
       let seats=Number.isFinite(freeSeats)?Math.max(0,Math.floor(freeSeats)):Infinity;
@@ -319,6 +347,9 @@
         remaining-=step;
         if(this.phase==='departing'||this.phase==='passing'){
           this.elapsed+=step;
+          if(this.attack&&!this.attack.hit&&this.elapsed>=.52){
+            this.attack.hit=true;this.events.push({type:'ambush'});
+          }
           if(this.phase==='departing'){
             this.speed=.75+15*clamp(this.elapsed/this.duration,0,1);
             const k=this.departureStrike;
@@ -334,6 +365,20 @@
           continue;
         }
         if(this.phase==='travel'){
+          if(this.chase){
+            this.speed=19;
+            const candidate=this.chase.data;
+            const result=this.pursue(step,lit);
+            if(result){
+              if(result==='caught'){
+                this.infiltrated++;this.accepted++;
+                this.lastReport.infiltrators++;
+                this.lastReport.boarded++;
+              }
+              this.events.push({type:'chaseEnd',result,candidate});
+            }
+            continue;
+          }
           this.elapsed+=step;
           // Keep the tunnel moving at cruising speed until the driver replies.
           if(this.story?.pending)this.elapsed=Math.min(this.elapsed,this.duration*.54);
@@ -415,6 +460,24 @@
       return this.events.splice(0);
     }
     visualActors(){
+      const poses=this.platformActors();
+      if(!this.automatic||!this.stationVisible)return poses;
+      const i=this.sightings.indexOf(this.phase==='travel'?this.target:this.stop);
+      if(i>=0)poses.push({data:this.watcher,x:[1.94,1.38,.57][i]+this.stationOffset,z:[-11,-5.7,-1.55][i],
+        walk:0,velocity:0,yaw:-.16,anomaly:.82,status:'watching',frozen:true});
+      const a=this.attack;
+      if(!a||this.phase!=='departing')return poses;
+      const t=this.elapsed,x=a.x+this.stationOffset,z=a.z;
+      const leap=smooth(clamp(t/.52,0,1)),fall=smooth(clamp((t-.32)/.48,0,1));
+      const bite=smooth(clamp((t-.56)/.42,0,1));
+      return poses.filter(p=>p.data!==a.victim&&p.data!==a.hunter).concat([
+        {data:a.victim,x:x-.55,z,yaw:0,roll:-fall*1.55,y:.14*fall,walk:0,anomaly:0},
+        {data:a.hunter,x:lerp(a.fromX+this.stationOffset,x+.48,leap),z:lerp(a.fromZ,z-1.13,leap),
+         yaw:lerp(1,0,leap),walk:1-leap,velocity:5*(1-leap),strike:leap*(1-bite),
+         pitch:bite*(1.30+.14*Math.sin(14*t)),seated:t>.76,anomaly:1}
+      ]);
+    }
+    platformActors(){
       if(!this.stationVisible)return [];
       if(this.phase==='passing'||(this.phase==='travel'&&this.automatic)){
         // Hidden sprinters stay hidden while the station slides into frame;
@@ -992,7 +1055,7 @@
     function update(route,dt,thermalOn,renderActors=true){
       const onPlatform=route.stationVisible??route.atStation,uvOn=!!(route.automatic&&thermalOn);
       platformOffset=route.stationOffset||0;
-      portal.visible=onPlatform;portal.position.x=platformOffset;tunnel.visible=!route.atStation||Math.abs(platformOffset)>.02;
+      portal.visible=onPlatform;portal.position.x=platformOffset;tunnel.visible=!route.attack&&(!route.atStation||Math.abs(platformOffset)>.02);
       infestationSign.visible=route.kind==='infested'&&onPlatform;
       const number=route.phase==='travel'?route.target:route.stop;
       if(onPlatform&&number!==stationNumber){
@@ -1059,7 +1122,10 @@
         const prev=actor.userData.lastGround;
         const velocity=Number.isFinite(p.velocity)?p.velocity:prev&&dt>0?Math.hypot(p.x-prev.x,p.z-prev.z)/dt:1.63*p.walk;
         actor.userData.lastGround={x:p.x,z:p.z};
-        actor.position.set(p.x,.014,p.z);actor.rotation.y=p.yaw;if(renderActors)actor.userData.actor.pose(dt,p.walk,false,velocity,{distance:p.distance??Math.max(0,-p.z),anomaly:p.anomaly,strike:p.strike,hand:p.hand,reacting:p.reacting});actor.userData.actor.thermal(thermalOn&&!route.automatic);
+        actor.position.set(p.x,.014+(p.y||0),p.z);
+        actor.rotation.set(p.pitch||0,p.yaw,p.roll||0,'YXZ');
+        if(renderActors&&(!p.frozen||!actor.userData.fixed))actor.userData.actor.pose(p.frozen?0:dt,p.walk,!!p.seated,velocity,{distance:p.distance??Math.max(0,-p.z),anomaly:p.anomaly,strike:p.strike,hand:p.hand,reacting:p.reacting});
+        actor.userData.fixed=p.frozen;actor.userData.actor.thermal(thermalOn&&!route.automatic);
         const uvRange=clamp(1-(Math.hypot(p.x*.65,p.distance??Math.max(0,-p.z))-1.2)/6.4,0,1);
         actor.userData.actor.uv?.(uvOn,uvRange);
       }

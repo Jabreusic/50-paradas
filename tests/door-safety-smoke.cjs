@@ -54,7 +54,7 @@ for(let seed=1;seed<=100;seed++){
   const r=new Route({automatic:true,random:rng(seed)});
   r.next();
   for(let frame=0;frame<12000&&r.phase!=='finished';frame++){
-    r.tick(.12);
+    r.tick(.12,Infinity,!!r.chase); // perfect play: UV repels the tunnel chase
     if(r.canClose&&!r.actors.some(a=>!a.data.isMimic&&a.status==='approach'))r.close();
   }
   assert.equal(r.phase,'finished');assert.equal(r.reports.length,50);
