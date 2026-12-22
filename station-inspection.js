@@ -384,7 +384,9 @@
     visualActors(){
       if(!this.stationVisible)return [];
       if(this.phase==='passing'||(this.phase==='travel'&&this.automatic)){
-        return this.actors.map(a=>({data:a.data,x:a.startX+this.stationOffset,z:a.startZ,walk:0,yaw:0,status:'approach',distance:-a.startZ,
+        // Hidden sprinters stay hidden while the station slides into frame;
+        // otherwise the model shows through the glass, then vanishes.
+        return this.actors.filter(a=>!a.data.hiddenUntilSprint).map(a=>({data:a.data,x:a.startX+this.stationOffset,z:a.startZ,walk:0,yaw:0,status:'approach',distance:-a.startZ,
           anomaly:revealStrength(a.data,-a.startZ),strike:0,reacting:false,velocity:0}));
       }
       return this.actors.filter(a=>a.status!=='aboard'&&

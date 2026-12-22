@@ -129,4 +129,16 @@ console.log('PASS UV battery is scarcer and purge spend works');
   assert.equal(accepted.length,0,'closing after the purge keeps it out');
 }
 console.log('PASS UV purge expels the infiltrator and closing the door keeps it out');
-console.log('9 tension v0.9 checks passed');
+// Hidden sprinters must not show through the glass while arriving.
+for(const kind of ['trust','late-civilian','late-monster']){
+  const route=new Route({automatic:true,plan:[kind],maxStops:1,random:rng(13)});
+  route.next();route.tick(route.duration-1);
+  assert.equal(route.phase,'travel');assert.equal(route.stationVisible,true);
+  assert.ok(!route.visualActors().some(a=>a.data.hiddenUntilSprint),
+    kind+': sprinter leaked into the arrival view');
+  route.tick(1);
+  assert.ok(!route.visualActors().some(a=>a.data.hiddenUntilSprint),
+    kind+': sprinter leaked at arrival');
+}
+console.log('PASS hidden sprinters never show through the glass on arrival');
+console.log('10 tension v0.9 checks passed');
