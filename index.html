@@ -222,6 +222,97 @@
         rgba(0,0,0,0.055) 3px
       );
     }
+  
+    /* ===== v0.10 — menú y HUD diegéticos: letrero, manifiesto y panel de puerta ===== */
+    body{font-family:'Arial Narrow','Helvetica Neue Condensed',Arial,sans-serif;}
+    body::after{content:'';position:fixed;inset:0;z-index:1;pointer-events:none;
+      background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55) 100%);}
+    /* --- Menú: la puerta cerrada, siluetas tras el cristal --- */
+    #overlay{background:
+      radial-gradient(ellipse 70% 55% at 50% 42%,rgba(120,150,130,.20),transparent 70%),
+      linear-gradient(180deg,#070a0b 0%,#0b100e 55%,#050707 100%);
+      overflow:hidden;}
+    .menu-door{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+      width:min(74vw,540px);height:min(86vh,640px);pointer-events:none;
+      border:10px solid #232b28;border-radius:6px;
+      background:
+        linear-gradient(90deg,transparent calc(50% - 5px),#1c2421 calc(50% - 5px),#1c2421 calc(50% + 5px),transparent calc(50% + 5px)),
+        radial-gradient(ellipse 60% 40% at 50% 30%,rgba(190,210,180,.16),transparent 70%),
+        linear-gradient(180deg,rgba(30,42,38,.55),rgba(10,14,13,.75));
+      box-shadow:inset 0 0 90px rgba(0,0,0,.85),0 0 70px rgba(0,0,0,.9);}
+    .menu-door .sil{position:absolute;bottom:0;width:74px;height:230px;border-radius:40px 40px 0 0;
+      background:rgba(4,6,6,.78);filter:blur(3px);}
+    .menu-door .s1{left:16%;height:215px;}
+    .menu-door .s2{left:44%;height:258px;width:84px;transform:rotate(2.5deg);}
+    .menu-door .s3{right:13%;height:198px;}
+    #overlay>*{position:relative;z-index:2;}
+    .menu-kicker{letter-spacing:5px;font-size:11px;color:#9db3a4;font-weight:bold;}
+    #overlay h1{font-family:'Arial Narrow',Arial,sans-serif;font-weight:900;
+      font-size:clamp(46px,11vw,84px);letter-spacing:6px;color:#e8e4d2;margin:2px 0 6px;
+      background:linear-gradient(180deg,#2c3a34,#1a2420);border:2px solid #54655a;
+      padding:6px 26px 10px;box-shadow:0 6px 24px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.12);
+      text-shadow:0 2px 0 #000;}
+    #overlay p.menu-intro{max-width:520px;font-size:clamp(14px,3.6vw,18px);line-height:1.45;color:#d5ddd2;margin:8px 0 4px;}
+    .menu-rules{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:560px;width:100%;margin:14px 0 4px;}
+    .menu-rules div{background:rgba(10,16,14,.82);border:1px solid #3d4c43;border-top:3px solid #8a6d3b;
+      padding:9px 8px;font-size:12px;line-height:1.4;color:#c3cec2;}
+    .menu-rules b{display:block;letter-spacing:3px;color:#e8e4d2;font-size:13px;margin-bottom:3px;}
+    #missionBrief{margin-top:10px;color:#d8c98f;letter-spacing:2px;}
+    #startBtn{margin-top:14px;padding:16px 44px;font-size:clamp(17px,4.5vw,22px);letter-spacing:3px;
+      font-family:'Arial Narrow',Arial,sans-serif;font-weight:900;
+      background:linear-gradient(180deg,#c1272d,#7e141b);border:2px solid #e8b4b8;border-radius:4px;
+      box-shadow:0 8px 26px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,255,255,.35);}
+    #startBtn:hover{background:linear-gradient(180deg,#d92b32,#931820);}
+    #interiorLabBtn{margin-top:12px;padding:6px 12px;font-size:11px;letter-spacing:2px;
+      background:transparent;border:none;color:#7d8f83;text-decoration:underline;}
+    #overlay.ended .menu-door,#overlay.ended .menu-rules,#overlay.ended .menu-kicker{display:none;}
+    @media(max-width:560px){.menu-rules{grid-template-columns:1fr;max-width:340px;}
+      .menu-rules div{padding:6px 8px;}}
+    /* --- HUD: letrero de parada + manifiesto en papel --- */
+    body.door-only .panel{background:rgba(8,13,11,.82);border:1px solid #43534a;
+      border-left:5px solid #8a6d3b;border-radius:3px;backdrop-filter:blur(2px);
+      letter-spacing:1px;box-shadow:0 4px 16px rgba(0,0,0,.55);}
+    body.door-only #hud .panel:first-child{font-size:clamp(12px,3vw,15px);}
+    body.door-only #uiStop{font-family:'Courier New',monospace;font-size:1.35em;color:#e8e4d2;}
+    body.door-only #missionHud{background:linear-gradient(180deg,#ddd6bf,#c9c0a4);color:#2a2a22;
+      border:1px solid #8f8668;border-left:5px solid #8a6d3b;transform:rotate(-.6deg);
+      font-family:'Courier New',monospace;box-shadow:0 6px 18px rgba(0,0,0,.6);}
+    body.door-only #missionHud .mission-main{color:#2a2a22;}
+    body.door-only #missionHud .mission-secondary{color:#5c5340;}
+    body.door-only #missionHud .mission-loss{color:#8e2f2f;font-weight:bold;}
+    body.door-only #missionHud .good{color:#2e6b34;}
+    body.door-only #missionTrack{background:rgba(42,42,34,.25);}
+    body.door-only #missionFill{background:#2e6b34;}
+    /* --- Panel de puerta: palanca, interruptor UV, purga protegida --- */
+    body.door-only #routeControls{background:linear-gradient(180deg,#2a332f,#161d1a);
+      border:2px solid #4a5a50;border-radius:8px;
+      box-shadow:0 10px 34px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.14);}
+    body.door-only #routeStatus{letter-spacing:2px;font-weight:bold;color:#cfd8c9;}
+    body.door-only #uiQueue{color:#93a58f;font-family:'Courier New',monospace;}
+    body.door-only #routeButtons{grid-template-columns:1.6fr .8fr .8fr;gap:8px;}
+    body.door-only #routeButtons button{border-radius:6px;letter-spacing:1px;
+      font-family:'Arial Narrow',Arial,sans-serif;font-weight:900;
+      box-shadow:0 5px 0 rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.25);}
+    body.door-only #routeButtons button:active:not(:disabled){transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.55);}
+    body.door-only #routeClose{min-height:64px;font-size:clamp(16px,4.4vw,21px);
+      background:linear-gradient(180deg,#c1272d,#7e141b)!important;border:2px solid #e8b4b8!important;color:#fff;}
+    body.door-only #routeClose:disabled{background:linear-gradient(180deg,#4a3a3a,#332828)!important;
+      border-color:#6b5a5a!important;opacity:.75;}
+    body.door-only #routeUV{background-image:
+      repeating-linear-gradient(90deg,rgba(255,255,255,.20) 0 2px,transparent 2px 18px),
+      linear-gradient(90deg,rgba(140,105,230,.75) var(--uv-charge,100%),rgba(22,17,44,.95) var(--uv-charge,100%));
+      border:2px solid #8872be;color:#efe9ff;}
+    body.door-only #routePurge{background:repeating-linear-gradient(45deg,#402633 0 10px,#2c1a23 10px 20px);
+      border:2px dashed #b17a8c;color:#ffe3ec;}
+    body.door-only #stationDebrief{font-family:'Courier New',monospace;background:rgba(216,210,191,.14);
+      border-left:3px solid #d8c98f;color:#e6dfc6;letter-spacing:1px;}
+    /* --- Avisos: lo urgente se impone, lo rutinario susurra --- */
+    body.door-only #uiLog{font-size:12px;color:#a9b8a6;letter-spacing:.5px;min-height:16px;}
+    body.door-only #uiLog.alert{font-size:clamp(13px,3.6vw,16px);font-weight:900;letter-spacing:1.5px;
+      color:#ffd9a8;background:linear-gradient(90deg,rgba(126,20,27,.85),rgba(126,20,27,.35));
+      border-left:4px solid #ffb703;padding:5px 8px;animation:alertPulse .5s ease-in-out 3;}
+    @keyframes alertPulse{50%{filter:brightness(1.45);}}
+    @media(prefers-reduced-motion:reduce){body.door-only #uiLog.alert{animation:none;}}
   </style>
 </head>
 <body>
@@ -286,18 +377,19 @@
 </div>
 
 <div id="overlay">
+  <div class="menu-door" aria-hidden="true"><span class="sil s1"></span><span class="sil s2"></span><span class="sil s3"></span></div>
+  <div class="menu-kicker">ÚLTIMA RUTA DE EVACUACIÓN</div>
   <h1>PARADA 50</h1>
-  <p>
-    Rescata a los supervivientes de la última ruta de evacuación.<br><br>
-    El tren viaja y abre las puertas automáticamente. Observa a quienes se acercan y utiliza la <b>luz UV</b> para detectar señales anómalas a corta distancia.<br>
-    Pulsa <b>Cerrar puerta</b> cuando debas impedir que algo entre. El tren partirá inmediatamente.<br>
-    Algunas estaciones son demasiado peligrosas para detenerse. Otras parecen vacías: a veces no hay nadie, a veces viene alguien corriendo desde la oscuridad. Y si solo suben civiles, no te relajes.<br>
-    La UV tiene poca batería: úsala en ráfagas. Si algo viaja contigo, la <b>PURGA UV</b> en una parada con puertas abiertas lo expulsa al andén —cuesta 45% de batería y tratará de volver a entrar, así que cierra rápido.
-  </p>
+  <p class="menu-intro">El tren se detiene en 50 paradas. Tú decides quién sube.<br>Y quién se queda fuera.</p>
+  <div class="menu-rules">
+    <div><b>OBSERVA</b>La luz UV revela señales anómalas, pero su batería es escasa: úsala en ráfagas.</div>
+    <div><b>DECIDE</b>Algunas paradas parecen vacías. Otras solo traen civiles… y algo corriendo detrás.</div>
+    <div><b>CIERRA</b>Si algo viaja contigo, la PURGA UV lo expulsa al andén. Cierra antes de que vuelva.</div>
+  </div>
   <div id="missionBrief"></div>
   <div id="assetStatus" role="status" aria-live="polite"></div>
-  <button id="startBtn">ARRANCAR LOCOMOTORA</button>
-  <button id="interiorLabBtn">INSPECCIONAR TREN · SIN AMENAZAS</button>
+  <button id="startBtn">ABRIR LA RUTA</button>
+  <button id="interiorLabBtn">inspeccionar el tren · sin amenazas</button>
 </div>
 
 <script src="laboratorio-humanos/vendor/three.min.js"></script>
@@ -656,7 +748,8 @@
   function logMsg(msg, isAlert = false) {
     const el = document.getElementById('uiLog');
     el.innerHTML = msg;
-    el.style.color = isAlert ? '#ff4d6d' : '#e9ecef';
+    el.className = isAlert ? 'alert' : '';
+    el.style.color = '';
   }
 
   function countSpecialists() {
@@ -937,11 +1030,12 @@
   let routeUiKey='';
   function syncRouteControls(){
     const lab=state.labMode,phase=route.phase;
-    const key=[lab,phase,route.pending,route.target,route.stop,state.doorsOpen,state.gameOver,state.wagons.length,freeSeats()].join('|');
+    const visible=route.atStation?route.visualActors().filter(a=>a.status==='approach'||a.status==='waiting'||a.status==='exiting').length:0;
+    const key=[lab,phase,visible,route.target,route.stop,state.doorsOpen,state.gameOver,state.wagons.length,freeSeats()].join('|');
     if(key===routeUiKey)return;routeUiKey=key;
     const labels={ready:'LISTO PARA PARTIR',travel:'EN TRAYECTO A '+String(route.target).padStart(2,'0'),opening:'ABRIENDO PUERTAS',open:'PUERTAS ABIERTAS',closing:'CERRANDO PUERTAS',sealed:'PUERTAS CERRADAS',departing:'SALIENDO DE LA ESTACIÓN',passing:'ESTACIÓN INFESTADA · SIN PARADA',finished:'RECORRIDO COMPLETADO'};
     document.getElementById('uiRoutePhase').textContent=lab?'LABORATORIO SIN AMENAZAS':labels[phase];
-    document.getElementById('uiQueue').textContent=lab?'Cámaras de prueba':(route.atStation?route.pending+' en andén':route.stop+' de 50 paradas');
+    document.getElementById('uiQueue').textContent=lab?'Cámaras de prueba':(route.atStation?visible+' a la vista':route.stop+' de 50 paradas');
     const close=document.getElementById('routeClose'),next=document.getElementById('routeNext');
     close.disabled=state.gameOver||(!lab&&!route.canClose);
     next.disabled=lab||state.gameOver||!route.canDepart;
@@ -1125,6 +1219,7 @@
     document.getElementById('interiorLabBtn').hidden=true;
     const specs = countSpecialists();
     const ov = document.getElementById('overlay');
+    ov.className = 'ended';
     ov.style.display = 'flex';
     ov.querySelector('h1').textContent = victory ? '¡ESCAPASTE DE LA CIUDAD!' : 'FIN DEL RECORRIDO';
     ov.querySelector('h1').style.color = victory ? '#80ed99' : '#ef233c';

@@ -2,7 +2,7 @@
 
 Juego indie de terror psicológico en primera persona. El conductor no abandona su asiento: debe alcanzar la estación 50 y rescatar personas sin permitir que las amenazas entren al tren.
 
-## Prototipo actual — Misión de rescate v0.9 (tensión)
+## Prototipo actual — Misión de rescate v0.10 (tensión + menú/HUD diegético)
 
 La partida principal se juega exclusivamente desde la cámara frontal de la puerta. Cada nueva partida prepara por adelantado el manifiesto de las 50 estaciones y la meta de rescate coincide exactamente con la cantidad variable de civiles de ese manifiesto. El botón inicial arranca el tren; los controles durante la partida son **Cerrar puerta**, **Luz UV** y **Purga UV**.
 
