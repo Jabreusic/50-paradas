@@ -94,6 +94,8 @@
       border: 2px solid #ffccd5;
       cursor: pointer;
     }
+    #assetStatus{max-width:560px;min-height:1.2em;color:#aebfb5;font:12px monospace;text-align:center;margin:4px 12px 12px;}
+    #overlay button:disabled{opacity:.55;cursor:wait;}
     #startBtn:hover { background: #d90429; }
     #interiorLabBtn {
       margin-top: 12px; padding: 11px 20px; font: inherit; color: #e0e6d7;
@@ -168,6 +170,16 @@
       #viewControls{bottom:100px;}
       #viewControls button{min-height:29px;font-size:10px;padding:4px;}
       #cameraHeader{top:75px;}
+    }
+    @media(max-width:700px) and (orientation:portrait){
+      body.cctv-view #hud .panel{font-size:10px;padding:5px;line-height:1.3;}
+      body.cctv-view #hud .panel:first-child>div:nth-child(2){display:none;}
+      body.cctv-view #hud .panel:last-child>div:nth-child(2){display:none;}
+      body.cctv-view #cameraHeader{top:86px;}
+      body.lab-mode.cctv-view #labBadge{top:64px;font-size:10px;padding:3px 6px;}
+      body.lab-mode.cctv-view #cameraHeader{top:87px;}
+      body.cctv-view #viewControls{bottom:112px;gap:3px;padding:3px;}
+      body.cctv-view #viewControls button{font-size:10px;min-height:32px;}
     }
     #scanlines {
       position: fixed;
@@ -244,13 +256,18 @@
     Cerrar demasiado pronto deja personas fuera; esperar demasiado permite que algo entre.<br>
     Las puertas tardan en cerrar. No podrás volver a abrirlas en esa parada.
   </p>
+  <div id="assetStatus" role="status" aria-live="polite"></div>
   <button id="startBtn">ARRANCAR LOCOMOTORA</button>
   <button id="interiorLabBtn">INSPECCIONAR TREN · SIN AMENAZAS</button>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="train-interior.js?v=05"></script>
-<script src="station-inspection.js?v=05"></script>
+<script src="laboratorio-humanos/vendor/three.min.js"></script>
+<script src="laboratorio-humanos/vendor/GLTFLoader.js"></script>
+<script src="laboratorio-humanos/vendor/SkeletonUtils.js"></script>
+<script src="passenger-motion.js?v=06"></script>
+<script src="human-passengers.js?v=06"></script>
+<script src="train-interior.js?v=06"></script>
+<script src="station-inspection.js?v=06"></script>
 <script>
 (() => {
   // =========================================================
@@ -310,7 +327,9 @@
   // =========================================================
   // 2. CONFIGURACIÓN THREE.JS
   // =========================================================
-  const MAX_RENDER_SIDE = 1280;
+  const mobileMode=window.matchMedia?.('(pointer:coarse)')?.matches||window.innerWidth<=800;
+  const MAX_RENDER_SIDE=mobileMode?1024:1280;
+  let assetLoading=!!window.P50Characters;
   let renderWidth = 960, renderHeight = 540;
 
   const canvas = document.getElementById('gameCanvas');
@@ -663,6 +682,8 @@
         completeBoard(e.candidate);
       }else if(e.type==='sealed'){
         logMsg('Puertas cerradas. Puedes continuar a la siguiente parada.');
+      }else if(e.type==='doorImpact'){
+        playTone(78,'sine',.11,.025,48);playNoise(.085,.012);
       }else if(e.type==='finished'){
         state.stopIndex=route.maxStops;endGame(true);
       }
@@ -685,30 +706,37 @@
   }
 
   function refreshCCTV() {
-    while(cctvPassengerSprites.children.length){
-      const person=cctvPassengerSprites.children[0];cctvPassengerSprites.remove(person);
-      person.userData.actor?.dispose();
+    const cached=new Map(cctvPassengerSprites.children.map(actor=>[actor.userData.actor.data.id,actor]));
+    const wanted=new Set();
+    if(state.camIndex!=='ext'&&state.wagons.length){
+      if(state.camIndex>=state.wagons.length)state.camIndex=state.wagons.length-1;
+      const w=state.wagons[state.camIndex];
+      wagonSignMesh.material.map=wagonLabelTextures[w.id-1];wagonSignMesh.material.needsUpdate=true;
+      interior.setThermal(state.thermalOn);
+      let seated=0,standing=0;
+      w.passengers.forEach((p,idx)=>{
+        const id=p.id||'lab-'+w.id+'-'+idx;
+        const k=p.standing?standing++:seated++;
+        if(p.standing&&k>=12)return;
+        let actor=cached.get(id);
+        const isNew=!actor;
+        if(!actor)actor=ParadaInspection.makePassenger(THREE,{...p,id,heat:p.heat??.76});
+        wanted.add(id);
+        if(p.standing){
+          actor.position.set(k%2?.32:-.32,-.03,-3.25+Math.floor(k/2)*1.27);
+          actor.rotation.y=k%2?.2:Math.PI-.2;
+        }else{
+          const side=k%2===0?-1:1,z=interior.seatPositions[Math.min(2,Math.floor(k/2))];
+          actor.position.set(side*1.13,-.03,z);actor.rotation.y=-side*Math.PI/2;
+        }
+        if(isNew)cctvPassengerSprites.add(actor);
+        if(isNew||actor.userData.seated!==!p.standing)actor.userData.actor.pose(0,0,!p.standing);
+        actor.userData.seated=!p.standing;actor.userData.actor.thermal(state.thermalOn);
+      });
     }
-    if(state.camIndex==='ext'||!state.wagons.length)return;
-    if(state.camIndex>=state.wagons.length)state.camIndex=state.wagons.length-1;
-    const w=state.wagons[state.camIndex];
-    wagonSignMesh.material.map=wagonLabelTextures[w.id-1];wagonSignMesh.material.needsUpdate=true;
-    interior.setThermal(state.thermalOn);
-    let seated=0,standing=0;
-    w.passengers.forEach((p,idx)=>{
-      const actor=ParadaInspection.makePassenger(THREE,{...p,id:p.id||'lab-'+w.id+'-'+idx,heat:p.heat??.76});
-      if(p.standing){
-        const k=standing++;if(k>=12){actor.userData.actor.dispose();return;}
-        actor.position.set(k%2?.32:-.32,-.03,-3.25+Math.floor(k/2)*1.27);
-        actor.rotation.y=k%2?.2:Math.PI-.2;
-      }else{
-        const k=seated++,s=k%2===0?-1:1,z=interior.seatPositions[Math.min(2,Math.floor(k/2))];
-        actor.position.set(s*1.13,-.03,z);actor.rotation.y=-s*Math.PI/2;
-      }
-      actor.userData.seated=!p.standing;
-      actor.userData.actor.pose(0,0,!p.standing);actor.userData.actor.thermal(state.thermalOn);
-      cctvPassengerSprites.add(actor);
-    });
+    for(const [id,actor] of cached)if(!wanted.has(id)){
+      cctvPassengerSprites.remove(actor);actor.userData.actor.dispose();
+    }
   }
 
   // =========================================================
@@ -871,6 +899,7 @@
   });
 
   document.getElementById('startBtn').addEventListener('click', () => {
+    if(assetLoading||state.started)return;
     initAudio();
     document.getElementById('overlay').style.display = 'none';
     state.started = true;
@@ -895,13 +924,13 @@
       {gait:'longArms',height:1.13,skin:0x807a6f,coat:0x363b37,hairStyle:0,isMimic:true},
       {gait:'reverseKnee',height:1.08,skin:0xab9886,coat:0x5b5054,hairStyle:2,isMimic:true}
     ];
-    const sample={id:'human-preview-'+i,role:'civilian',heat:.75,hair:0x332b28,trousers:0x3a4144,...settings[i]};
+    const sample={id:'human-preview-'+i,modelIndex:i,role:'civilian',heat:.75,hair:0x332b28,trousers:0x3a4144,...settings[i]};
     state.labDoorSample={atStation:true,stop:1,current:sample,speed:0,get doorOpen(){return state.doorsOpen;},
-      pose:()=>({x:0,z:-1.85,walk:state.sampleWalking?.90:0,yaw:0,velocity:state.sampleWalking?1.55:0})};
+      pose:()=>({x:0,z:-1.85,walk:state.sampleWalking?.90:0,yaw:0,velocity:state.sampleWalking?1.55:0,anomaly:i>=4?.9:i===3?.1:0})};
     logMsg('Modelo '+(i+1)+' de 6 · '+(i>=4?'Anatomía anómala':i===3?'Marcha asimétrica':'Persona')+' · prueba de marcha en el sitio.');
   }
   function startInteriorLab(mode) {
-    if (state.started) return;
+    if (state.started||assetLoading) return;
     state.started=true;
     state.labMode=true;
     state.humanLab=mode==='humanos';
@@ -934,7 +963,21 @@
   }
   document.getElementById('interiorLabBtn').addEventListener('click',startInteriorLab);
   const labRequest=new URLSearchParams(location.search).get('lab');
-  if(labRequest==='interior'||labRequest==='humanos') startInteriorLab(labRequest);
+  const wantedLab=labRequest==='interior'||labRequest==='humanos';
+  if(window.P50Characters){
+    const status=document.getElementById('assetStatus');
+    const controls=['startBtn','interiorLabBtn'].map(id=>document.getElementById(id));
+    controls.forEach(b=>b.disabled=true);
+    status.textContent='Cargando modelos de pasajeros… 0 / 6';
+    const finish=ok=>{
+      assetLoading=false;controls.forEach(b=>b.disabled=false);
+      status.textContent=ok?'Modelos humanos preparados.':'Modelos no disponibles. Se usará la versión de respaldo.';
+      if(wantedLab)startInteriorLab(labRequest);
+    };
+    window.P50Characters.preload(THREE,{mobile:mobileMode,onProgress:(done,total)=>{
+      status.textContent='Cargando modelos de pasajeros… '+done+' / '+total;
+    }}).then(finish,()=>finish(false));
+  }else if(wantedLab)startInteriorLab(labRequest);
 
   function endGame(victory) {
     state.gameOver = true;
@@ -979,6 +1022,7 @@
     requestAnimationFrame(animate);
     const dt = Math.max(0,Math.min(0.12, (now - lastTime) / 1000));
     lastTime = now;
+    if(assetLoading)return;
 
     // Mirar más amplio por la cabina (ventana derecha, monitor, relojes)
     const targetRotY = -state.mouseX * 1.36;
@@ -1033,7 +1077,7 @@
       });
 
       // La luz interior es estable: la arquitectura y los pasajeros deben poder observarse.
-      cctvWagonLight.intensity = 2.0;
+      cctvWagonLight.intensity = 1.65;
 
       // The station remains legible. The inspection hall has its own lights.
       stationLight1.intensity=.85;stationLight2.intensity=.62;
@@ -1052,8 +1096,8 @@
       alarmBeaconMesh.material.color.setHex(0x4b3630);
     }
     if(state.started){
-      doorRig.update(state.labMode?state.labDoorSample:route,dt,state.thermalOn);
-      cctvPassengerSprites.children.forEach(actor=>actor.userData.actor?.pose(dt,0,actor.userData.seated!==false));
+      doorRig.update(state.labMode?state.labDoorSample:route,dt,state.thermalOn,!state.cctvFullscreen||state.activeView==='door');
+      if(!state.cctvFullscreen||state.activeView==='wagon')cctvPassengerSprites.children.forEach(actor=>actor.userData.actor?.pose(dt,0,actor.userData.seated!==false));
       syncRouteControls();
     }
 
@@ -1137,7 +1181,7 @@
         actors:doorRig.getActorPositions(), flicker:doorRig.getFlicker(), doorLightLevels:doorRig.getLightLevels(),
         waitingCandidate:doorRig.getCandidate()?.position.toArray()||null,
         doorView:state.activeView==='door', monitoringDoor:doorRig.getDoorFraction(),
-        accepted:route.accepted,left:route.left,
+        accepted:route.accepted,left:route.left,knocks:route.knocks,models:window.P50Characters?.stats(),
         wagon:state.camIndex==='ext'?'ext':state.wagons[state.camIndex]?.id,
         angle:state.cctvAngle, expanded:state.cctvFullscreen, doors:state.doorsOpen,
         doorFraction:state.doorAnim, doorLeaves:interior.doorLeaves.map(d=>({side:d.side,offset:d.mesh.position.z-d.closedZ})),

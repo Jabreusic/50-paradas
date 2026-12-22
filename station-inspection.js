@@ -10,13 +10,29 @@
   // The station stays live until the driver closes the physical door.
   // Every actor has its own arrival time; the pursuer uses the same passage.
   const OPEN_TIME=.85, CLOSE_TIME=1.05, PASSABLE_FRACTION=.53;
+  const KNOCK_PERIOD=1.85,MAX_KNOCKS=3;
+  // A disguise never swaps models or changes the passenger identity. The same
+  // rig slowly changes posture, face and limbs as distance decreases.
+  function revealStrength(data,distance){
+    if(!data.isMimic)return data.gait&&data.gait!=='normal'?.10:0;
+    const d=Math.max(0,distance),t=smooth(clamp((7.3-d)/5.9,0,1));
+    if(data.reveal==='visible')return lerp(.42,.96,t);
+    if(data.reveal==='subtle')return lerp(.015,.42,t);
+    return lerp(.0,1,t);
+  }
+  function waitingPosition(actor,stationElapsed){
+    const t=smooth(clamp((stationElapsed-(actor.waitingFrom||0))/.8,0,1));
+    const targetX=actor.data.isPursuer?0:(actor.index%2===0?-1:1)*(.48+Math.floor(actor.index/2)*.25);
+    return {x:lerp(actor.data.isPursuer?0:(actor.index%2===0?-.13:.13),targetX,t),
+      z:lerp(-.37,actor.data.isPursuer?-.60:-.72-Math.floor(actor.index/2)*.48,t),walk:(1-t)*.48};
+  }
   class Route {
     constructor({maxStops=50,createPassengers=()=>[],createThreat=makePursuer}={}){
       this.maxStops=maxStops;this.createPassengers=createPassengers;this.createThreat=createThreat;
       this.stop=0;this.target=0;this.phase='ready';this.elapsed=0;this.duration=0;
       this.distance=0;this.speed=0;this.totalDistance=0;this.stationElapsed=0;
       this.doorFraction=0;this.closingFrom=0;this.actors=[];
-      this.accepted=0;this.left=0;this.events=[];
+      this.accepted=0;this.left=0;this.events=[];this.knocks=0;
     }
     get atStation(){return ['opening','open','closing','sealed'].includes(this.phase);}
     get pending(){return this.actors.filter(a=>a.status==='approach'||a.status==='waiting').length;}
@@ -100,6 +116,23 @@
             actor.status='waiting';actor.waitingFrom=this.stationElapsed;
           }
         }
+        // Only closed, blocked doors can be struck. One reactor per leaf,
+        // capped in count and volume; no forced reopening or surprise attack.
+        if(this.phase==='sealed'){
+          const occupied=new Set(this.actors.filter(a=>a.reactionAt!=null).map(a=>a.reactionSlot));
+          for(const a of this.actors){
+            if(a.status!=='waiting'||a.reactionAt!=null||!(a.data.isMimic||a.data.protest)||this.stationElapsed-(a.waitingFrom||0)<.60)continue;
+            const slot=[0,1].find(n=>!occupied.has(n));if(slot==null)break;
+            a.reactionSlot=slot;occupied.add(slot);
+            a.reactionAt=this.stationElapsed+slot*.28;a.reactionFrom=waitingPosition(a,this.stationElapsed);
+            a.knockLimit=a.data.isMimic?MAX_KNOCKS:1;a.knocks=0;a.nextImpact=a.reactionAt+1.20;
+          }
+          for(const a of this.actors){
+            if(a.reactionAt==null||a.knocks>=a.knockLimit||this.stationElapsed+1e-8<a.nextImpact)continue;
+            a.knocks++;this.knocks++;a.nextImpact+=KNOCK_PERIOD;
+            this.events.push({type:'doorImpact',id:a.data.id});
+          }
+        }
       }
       return this.events.splice(0);
     }
@@ -117,20 +150,28 @@
           x=lerp(a.index%2===0?-.13:.13,1.30,smooth(t));
           z=lerp(-.37,1.65,t);walk=1;yaw=.65*smooth(t);
         }else{
-          const t=smooth(clamp((this.stationElapsed-(a.waitingFrom||0))/.8,0,1));
-          const targetX=a.data.isPursuer?0:(a.index%2===0?-1:1)*(.48+Math.floor(a.index/2)*.25);
-          x=lerp(a.data.isPursuer?0:(a.index%2===0?-.13:.13),targetX,t);
-          z=lerp(-.37,a.data.isPursuer?-.60:-.72-Math.floor(a.index/2)*.48,t);
-          walk=(1-t)*.48;
+          const wait=waitingPosition(a,this.stationElapsed);x=wait.x;z=wait.z;walk=wait.walk;
         }
-        return {data:a.data,x,z,walk,yaw,status:a.status};
+        let strike=0,reacting=false;
+        if(a.reactionAt!=null){
+          const t=Math.max(0,this.stationElapsed-a.reactionAt),approach=smooth(clamp(t/.65,0,1));
+          x=lerp(a.reactionFrom.x,a.reactionSlot===0?-.38:.38,approach);z=lerp(a.reactionFrom.z,-.66,approach);
+          walk=t<.65?.32*(1-approach):0;reacting=t>=.65;
+          if(reacting&&t<.65+a.knockLimit*KNOCK_PERIOD){
+            const f=(t-.65)%KNOCK_PERIOD;
+            strike=f<=.55?smooth(clamp(f/.55,0,1)):1-smooth(clamp((f-.55)/.52,0,1));
+          }
+        }
+        const distance=Math.max(0,-z);
+        return {data:a.data,x,z,walk,yaw,status:a.status,distance,anomaly:revealStrength(a.data,distance),
+          strike,reacting,hand:a.reactionSlot===0?'Right':'Left'};
       });
     }
   }
   function makePursuer(stop){
     return {id:stop+'-tail',role:'civilian',isPursuer:true,isMimic:true,
       gait:['stiffArms','longArms','headTilt','reverseKnee'][stop%4],
-      height:1.14+(stop%4)*.045,heat:.40+(stop%5)*.078,
+      height:1.06+(stop%4)*.035,heat:.40+(stop%5)*.078,modelIndex:(stop*5+5)%6,reveal:stop%3===0?'visible':'progressive',
       coat:0x313b38,skin:0x77766b,hair:0x292b29,hairStyle:1,trousers:0x313638};
   }
 
@@ -138,17 +179,26 @@
   const choose=(arr,r)=>arr[Math.floor(r()*arr.length)];
   function createPassengers(stop,random=Math.random){
     const n=3+Math.floor(random()*3);
-    return Array.from({length:n},(_,i)=>{
+    const crowd=Array.from({length:n},(_,i)=>{
       const role=choose(['civilian','civilian','civilian','electrician','technician','worker'],random);
       const isMimic=random()<Math.min(.36,.08+stop*.0048);
       // Innocent limps and rigid arms overlap with some mimic behaviour.
       const gait=isMimic?choose(['longArms','stiffArms','headTilt','reverseKnee','normal'],random):
         (random()<.25?choose(['limp','stiffArms','headTilt'],random):'normal');
-      return {id:stop+'-'+(i+1),role,isMimic,gait,heat:isMimic?(.30+random()*.51):(.48+random()*.49),
+      return {id:stop+'-'+(i+1),role,isMimic,gait,modelIndex:(stop*5+i)%6,heat:isMimic?(.30+random()*.51):(.48+random()*.49),
         height:.93+random()*.18,coat:choose(roleColors[role],random),skin:choose([0xbe977b,0x886045,0xd3ad91,0x754c38,0xa97f62],random),
         hair:choose([0x302b29,0x48392c,0x251f20,0x665c50],random),hairStyle:Math.floor(random()*3),
         trousers:choose([0x383a3d,0x444c4b,0x343b44,0x514f46],random)};
     });
+    // Rare entire false crowds; more common later, without a HUD label.
+    const falseCrowd=stop>=4&&random()<(.055+Math.min(50,stop)*.0027);
+    crowd.forEach(p=>{
+      if(falseCrowd)p.isMimic=true;
+      if(p.isMimic){
+        const r=random();p.reveal=r<.68?'progressive':r<.85?'subtle':'visible';
+      }else p.protest=random()<.15;
+    });
+    return crowd;
   }
 
   // An original articulated human, built as anatomically profiled surfaces.
@@ -177,6 +227,7 @@
     fabricMaps.set(THREE,t);return t;
   }
   function makePassenger(THREE,data){
+    const realistic=root.P50Characters?.make(THREE,data);if(realistic)return realistic;
     const model=new THREE.Group();model.name='Passenger '+data.id;
     const p=appearanceProfile(data),gait=data.gait||'normal';
     const mats=[],geos=[];
@@ -384,7 +435,7 @@
       const hip=-Math.atan2(z,down)-Math.atan2(l.len2*Math.sin(flex),l.len1+l.len2*Math.cos(flex));
       l.upper.rotation.set(hip,0,0);l.middle.rotation.set(flex,0,0);l.tip.rotation.set(-hip-flex+pitch,0,0);
     }
-    function pose(dt,walk=0,seated=false,velocity){
+    function pose(dt,walk=0,seated=false,velocity,cue={}){
       dt=clamp(Number.isFinite(dt)?dt:0,0,.15);
       breath+=dt*1.55;
       const speed=Number.isFinite(velocity)?clamp(velocity/(data.height||1),0,3.1):1.63*walk;
@@ -420,7 +471,14 @@
         a.upper.rotation.set(gait==='stiffArms'?-.04:swing*.29-.045,0,a.s*(gait==='longArms'?.027:.10));
         a.middle.rotation.set(gait==='stiffArms'?-.025:-.15-Math.max(0,-swing)*.25,0,0);
         a.tip.rotation.set(Math.sin(phase)*.05*weight,0,0);
+        const strike=clamp(cue.strike||0,0,1);
+        if(strike&&a.s===(cue.hand==='Left'?1:-1)){
+          a.upper.rotation.x=lerp(a.upper.rotation.x,-1.33,strike);
+          a.middle.rotation.x=lerp(a.middle.rotation.x,-.18,strike);
+          a.tip.rotation.x=-.12*strike;
+        }
       }
+      if(Number.isFinite(cue.anomaly)&&data.isMimic)head.rotation.z+=cue.anomaly*.25;
     }
     function dispose(){skeletons.forEach(s=>s.dispose());geos.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());}
     model.userData.actor={data,profile:p,pose,thermal,dispose,rig:{pelvis,torso,head,arms,legs}};
@@ -533,12 +591,12 @@
       box(portal,'Aged fluorescent housing',2.2,.12,.31,0,3.73,z,mats.metal);
       const diffuser=mats.lamp.clone();
       box(portal,'Fluorescent tube',2.0,.055,.22,0,3.64,z,diffuser);
-      const baseLevel=[2.45,1.45,1.30,.95][i];
+      const baseLevel=[1.8,1.3,1.15,.85][i];
       const light=lighting(portal,i===0?0xd6ddc8:0xb8caaf,baseLevel,9,0,3.22,z);
       fixtures.push({light,diffuser,baseLevel,offset:i*1.97,stable:i===0});
     }
     // Stable inspection light preserves visibility even while distant tubes fade.
-    lighting(portal,0xe0d9bb,2.0,5.7,0,2.43,-.85);
+    lighting(portal,0xe0d9bb,1.3,5.7,0,2.43,-.85);
     box(portal,'Scuffed platform edge',12,.016,.17,0,.016,-.24,mats.edge);
     box(portal,'Drain channel',.08,.012,12,1.62,.014,-7.6,mats.dark);
     const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=96;
@@ -570,11 +628,11 @@
       leaves.push({g,s:side});
     }
     lighting(vestibule,0xbecfbe,.72,4,0,2.21,.65);
-    scene.add(new THREE.AmbientLight(0x91a39a,.39));
+    scene.add(new THREE.AmbientLight(0x91a39a,.30));
     let stationNumber=-1,doorFraction=0,lightingTime=0;
     let flicker=!(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
     const actors=new Map();
-    function update(route,dt,thermalOn){
+    function update(route,dt,thermalOn,renderActors=true){
       const onPlatform=route.atStation;
       portal.visible=onPlatform;tunnel.visible=!onPlatform;
       lightingTime+=dt;
@@ -598,18 +656,18 @@
         const prev=actor.userData.lastGround;
         const velocity=Number.isFinite(p.velocity)?p.velocity:prev&&dt>0?Math.hypot(p.x-prev.x,p.z-prev.z)/dt:1.63*p.walk;
         actor.userData.lastGround={x:p.x,z:p.z};
-        actor.position.set(p.x,.014,p.z);actor.rotation.y=p.yaw;actor.userData.actor.pose(dt,p.walk,false,velocity);actor.userData.actor.thermal(thermalOn);
+        actor.position.set(p.x,.014,p.z);actor.rotation.y=p.yaw;if(renderActors)actor.userData.actor.pose(dt,p.walk,false,velocity,{distance:p.distance??Math.max(0,-p.z),anomaly:p.anomaly,strike:p.strike,hand:p.hand,reacting:p.reacting});actor.userData.actor.thermal(thermalOn);
       }
       doorFraction=Number.isFinite(route.doorFraction)?route.doorFraction:lerp(doorFraction,route.doorOpen?1:0,Math.min(1,dt*5.8));
       leaves.forEach(({g,s})=>g.position.x=s*(.56+.98*doorFraction));
       runningLights.forEach(l=>{l.position.x+=route.speed*dt*.32;if(l.position.x>6.5)l.position.x-=14;});
     }
     return {scene,camera,portal,tunnel,leaves,update,getCandidate:()=>actors.values().next().value||null,
-      getActorPositions:()=>Array.from(actors.values()).map(a=>({id:a.userData.actor.data.id,position:a.position.toArray()})),
+      getActorPositions:()=>Array.from(actors.values()).map(a=>({id:a.userData.actor.data.id,position:a.position.toArray(),asset:a.userData.actor.asset||'procedural',modelIndex:a.userData.actor.modelIndex??null})),
       getDoorFraction:()=>doorFraction,setFlicker:value=>{flicker=!!value;},getFlicker:()=>flicker,
       getLightLevels:()=>fixtures.map(f=>f.light.intensity)};
   }
-  const api={Route,createPassengers,makePursuer,appearanceProfile,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
+  const api={Route,createPassengers,makePursuer,revealStrength,appearanceProfile,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ParadaInspection=api;
 })(typeof window!=='undefined'?window:globalThis);

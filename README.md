@@ -2,7 +2,7 @@
 
 Juego indie de terror psicológico en primera persona. El conductor no abandona su asiento: debe alcanzar la estación 50 y rescatar personas sin permitir que las amenazas entren al tren.
 
-## Prototipo actual — Humanización v0.5
+## Prototipo actual — Pasajeros reales y amenazas v0.6
 
 1. Pulsa **Siguiente parada**. El tren viaja automáticamente y frena exactamente en el andén.
 2. Las puertas se abren automáticamente al llegar. Entre tres y cinco personas se acercan de frente por el vestíbulo, con una figura que parte desde la oscuridad del fondo.
@@ -13,7 +13,9 @@ Juego indie de terror psicológico en primera persona. El conductor no abandona 
 
 La cabina conserva dos monitores 3D independientes con botones para ampliarlos: puerta y vagones. La estación presenta un corredor frontal amplio con mosaicos sucios, paredes con humedad, tuberías oxidadas, bancos gastados, charcos, restos y una entrada oscura al fondo. Las luces lejanas pierden intensidad irregular y gradualmente; la zona de entrada mantiene luz estable. El botón **Luz estable** elimina las variaciones ambientales; se respeta la preferencia del navegador de reducir movimiento. No hay jumpscares, cortes automáticos de cámara ni flashes violentos.
 
-Los pasajeros son humanos y humanoides originales 3D procedurales articulados: cuerpos de proporciones diferenciadas, siluetas de cráneo y rostro esculpidas, manos, ropa con tejido, cuatro mallas continuas con skinning, marcha con cinemática inversa de rodillas y tobillos, compensación de pelvis y postura sentada. La identidad de cada actor es determinista entre la cámara de puerta y la del vagón. Algunas personas inocentes también caminan de manera inusual. La térmica aporta una pista ambigua, no una respuesta binaria. La figura acorta la distancia respecto al grupo a medida que avanza la ruta.
+Los pasajeros utilizan los seis modelos GLB del laboratorio independiente: mallas anatómicas MakeHuman y vestuario CC0, texturas, expresiones faciales y 52 huesos por identidad. Se conserva la misma identidad al abordar y al pasar al CCTV interior. Las animaciones del juego ajustan la velocidad de marcha al desplazamiento, mantienen posturas de espera y sentado y deforman cuello, tronco, brazos, marcha y expresión de manera progresiva. Algunas personas inocentes presentan leves irregularidades y la térmica sigue siendo una pista ambigua.
+
+En determinadas estaciones puede llegar un grupo íntegramente de impostores; también pueden llegar grupos mixtos o civiles normales. Las variantes progresivas ocultan las anomalías a más de 7,3 metros y alcanzan su intensidad máxima cerca de la puerta; otras se mantienen sutiles o resultan visibles desde el inicio. Después de un cierre, hasta dos personas bloqueadas pueden acercarse a las hojas y golpearlas: hasta tres golpes por impostor o un golpe de protesta de un civil. No fuerzan la apertura, no bloquean la partida y no provocan cortes de cámara ni sustos repentinos.
 
 Se conservan cuatro vagones con seis plazas cada uno. Cuando las plazas se agotan, las personas esperan fuera, pero una amenaza aún puede entrar de pie. Las consecuencias de una infiltración se manifiestan gradualmente en el recuento y el resultado final, sin ataques visibles. El balance de capacidad y el ritmo de la ruta completa son provisionales.
 
@@ -21,7 +23,7 @@ Se conservan cuatro vagones con seis plazas cada uno. Cuando las plazas se agota
 
 [Versión de GitHub Pages](https://jabreusic.github.io/50-paradas/) (si GitHub Pages está configurado para publicar esta rama).
 
-También puedes servir la carpeta completa con `python -m http.server 8000` y abrir `index.html`. Se carga Three.js r128 desde CDN, junto a `train-interior.js` y `station-inspection.js`. Se recomienda jugar en horizontal en el móvil; todos los controles principales tienen botones táctiles.
+También puedes servir la carpeta completa con `python -m http.server 8000` y abrir `index.html`. Three.js r128, GLTFLoader y SkeletonUtils se cargan localmente desde `laboratorio-humanos/vendor/`. Se precargan los seis GLB (aprox. 27 MB) antes de arrancar. Si falla la descarga, el menú avisa y conserva los personajes procedurales de respaldo; estos no tienen toda la deformación progresiva de los GLB. Se recomienda jugar en horizontal en el móvil; todos los controles principales tienen botones táctiles.
 
 | Control | Acción |
 | --- | --- |
@@ -43,31 +45,30 @@ Selecciona **INSPECCIONAR TREN · SIN AMENAZAS** en el menú, o abre `index.html
 
 ### Laboratorio de humanos y humanoides
 
-Abre [el laboratorio de modelos](https://jabreusic.github.io/50-paradas/?lab=humanos&v=05). Permite comparar seis muestras con luz estable: tres humanos, una marcha asimétrica y dos anomalías ya existentes. Alterna **Otro modelo** y **Probar marcha** (animación en el sitio). No hay amenazas, abordajes, persecuciones ni progreso de la ruta.
+Abre [el laboratorio de modelos](https://jabreusic.github.io/50-paradas/?lab=humanos&v=06). Permite comparar seis muestras con luz estable: tres humanos, una marcha asimétrica y dos anomalías ya existentes. Alterna **Otro modelo** y **Probar marcha** (animación en el sitio). No hay amenazas, abordajes, persecuciones ni progreso de la ruta.
 
-## En espera — no implementado
+### Laboratorio independiente de Astra
 
-- Grupos de pasajeros compuestos enteramente por monstruos.
-- Criaturas que parecen humanas a distancia y revelan su identidad conforme se acercan.
-- Animaciones de enfado y golpes contra las puertas después del cierre.
-
-Estas tres ideas permanecen en espera; en v0.5 únicamente se modifica representación y movimiento de los modelos existentes y el laboratorio. Sin jumpscares.
+El [laboratorio original](https://jabreusic.github.io/50-paradas/laboratorio-humanos/) permanece intacto y continúa sirviendo para comparar humanos y humanoides, movimiento, anatomía y expresiones de forma aislada. Los modelos y sus licencias están en `laboratorio-humanos/modelos/` y `laboratorio-humanos/licencias/`.
 
 ## Arquitectura y alcance
 
 - `train-interior.js`: cabina funcional, instrumentos, dos monitores físicos y vagón procedural.
 - `station-inspection.js`: máquina de estados de viaje, apertura, abordaje y cierre, generación y animación de pasajeros, cámara frontal y estación.
-- `index.html`: entrada, estado del tren, UI táctil, audio, simulación, composición y renderizado.
+- `passenger-motion.js`: adaptación de la marcha, postura, expresiones y cinemática del laboratorio original para la partida.
+- `human-passengers.js`: carga de GLB, clones con esqueletos independientes, geometría/texturas compartidas, modo térmico y reutilización de recursos.
+- `index.html`: entrada, estado del tren, UI táctil, audio, simulación, composición y renderizado. Reutiliza actores del vagón visible, limita resolución móvil a 1024 px en el lado mayor y reduce actualizaciones de poses lejanas o fuera del monitor ampliado.
 - El vagón CCTV se reutiliza por canal con sus ocupantes correspondientes. La cámara de puerta se renderiza en su propio conjunto virtual. Aún no es un tren con cuatro vagones físicamente contiguos en un único escenario.
-- Los modelos siguen siendo procedurales estilizados con mayor detalle anatómico, no escaneos fotorrealistas. Pendientes: pulido visual en móviles, captura de movimiento y modelos texturizados avanzados si se desea fotorealismo, audio detallado, balance de plazas y dificultad.
+- Los modelos son texturizados y articulados, no son escaneos fotorrealistas. El ajuste de postura sobre el banco y el contacto exacto de las manos con la puerta son aproximaciones visuales. Pendientes: validación del render y FPS en dispositivos reales, audio detallado, balance de plazas y dificultad.
 
 ## Verificación técnica
 
 ```sh
-npm install --no-save three@0.128.0
 node tests/route-smoke.cjs
-node tests/interior-smoke.cjs
-node tests/humanoid-smoke.cjs
+node tests/interior-smoke.cjs "$(pwd)/laboratorio-humanos/vendor/three.min.js"
+node tests/humanoid-smoke.cjs "$(pwd)/laboratorio-humanos/vendor/three.min.js"
+node tests/threat-smoke.cjs
+node tests/glb-integration.cjs
 ```
 
-Los dos scripts de geometría también aceptan una ruta local a Three.js r128. Las pruebas verifican la ruta de 50 estaciones, el interbloqueo de puertas y marcha, el abordaje simultáneo, cierre manual temprano y tardío, ingreso de la figura, orientación de la aproximación y luces estables, fidelidad del estado de los monitores y el laboratorio usando geometría Three.js real con renderer simulado. Se requiere comprobar el aspecto y los FPS en un navegador WebGL real.
+Los dos scripts de geometría también aceptan una ruta local a Three.js r128. Las pruebas verifican la ruta de 50 estaciones, el interbloqueo de puertas y marcha, el abordaje simultáneo, cierre manual temprano y tardío, ingreso de la figura, orientación de la aproximación y luces estables, fidelidad del estado de los monitores y el laboratorio usando geometría Three.js real con renderer simulado. Las pruebas adicionales verifican grupos íntegramente anómalos, revelación continua, golpes limitados y carga real de los seis GLB con decodificación de imagen simulada. La integración del render y los FPS requiere una prueba en navegador WebGL real.
