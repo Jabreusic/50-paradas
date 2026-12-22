@@ -11,6 +11,16 @@
   // Every actor has its own arrival time; the pursuer uses the same passage.
   const OPEN_TIME=.85, CLOSE_TIME=1.05, PASSABLE_FRACTION=.53;
   const KNOCK_PERIOD=1.85,MAX_KNOCKS=3;
+  // Integral of the smoothstep speed ramp, used by the moving tunnel.
+  function transitProfile(t,entry,cruise,exit){
+    t=clamp(t,0,1);const up=.24,flat=.34,down=.42;
+    const integral=x=>x*x*x-.5*x*x*x*x;
+    if(t<=up){const u=t/up;return {speed:lerp(entry,cruise,smooth(u)),distance:up*(entry*u+(cruise-entry)*integral(u))};}
+    const first=up*(entry+cruise)*.5;
+    if(t<=up+flat)return {speed:cruise,distance:first+cruise*(t-up)};
+    const u=(t-up-flat)/down;
+    return {speed:lerp(cruise,exit,smooth(u)),distance:first+cruise*flat+down*(cruise*u+(exit-cruise)*integral(u))};
+  }
   // Stable partition: every real person approaches before every impostor.
   // Never use visual traits to infer identity; a completely false group is valid.
   function orderPassengers(people){
@@ -33,15 +43,58 @@
     return {x:lerp(actor.data.isPursuer?0:side*.13,targetX,t),
       z:lerp(-.37,targetZ,t),walk:(1-t)*.48};
   }
+  // The order changes every run, but all five scenarios are guaranteed.
+  function makeStationPlan(maxStops=50,random=Math.random){
+    const bag=['safe','safe','mixed','mixed','mixed','false','false','rush','rush','infested'];
+    const plan=[];
+    while(plan.length<maxStops){
+      const cycle=bag.slice();
+      for(let i=cycle.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[cycle[i],cycle[j]]=[cycle[j],cycle[i]];}
+      plan.push(...cycle);
+    }
+    plan.length=maxStops;
+    // Teach the interaction on a quiet first stop; the last stop is playable.
+    if(plan[0]!=='safe'){const i=plan.indexOf('safe');if(i>=0)[plan[0],plan[i]]=[plan[i],plan[0]];else plan[0]='safe';}
+    if(plan.at(-1)==='infested'){const i=plan.findIndex((kind,i)=>i>0&&kind!=='infested');if(i>=0)[plan[i],plan[maxStops-1]]=[plan[maxStops-1],plan[i]];else plan[maxStops-1]='mixed';}
+    return plan;
+  }
+  function scenarioPassengers(stop,kind,random=Math.random){
+    const crowd=createPassengers(stop,random).map(p=>({...p}));
+    let humans=kind==='safe'?crowd.length:kind==='false'||kind==='infested'?0:1+Math.floor(random()*(crowd.length-1));
+    if(kind==='rush'){
+      const variant=random();if(variant<.28)humans=crowd.length;else if(variant>.78)humans=0;
+    }
+    if(kind==='infested'){
+      while(crowd.length<8){const i=crowd.length;crowd.push({...crowd[i%3],id:stop+'-inf-'+i,modelIndex:(stop+i)%6});}
+    }
+    return crowd.map((p,i)=>{
+      const mimic=i>=humans;
+      const reveal=kind==='infested'?'visible':mimic?['progressive','subtle','visible'][Math.floor(random()*3)]:undefined;
+      return {...p,isMimic:mimic,isPursuer:false,gait:mimic?['longArms','stiffArms','headTilt','reverseKnee','normal'][Math.floor(random()*5)]:random()<.18?'limp':'normal',
+        reveal,protest:!mimic&&random()<.12,running:kind==='rush',heat:mimic?.42+random()*.38:.55+random()*.40,
+        uvSignal:mimic?.72+random()*.28:.06+random()*.14};
+    });
+  }
   class Route {
-    constructor({maxStops=50,createPassengers=()=>[],createThreat=makePursuer}={}){
+    constructor({maxStops=50,createPassengers=()=>[],createThreat=makePursuer,automatic=false,plan=null,random=Math.random}={}){
       this.maxStops=maxStops;this.createPassengers=createPassengers;this.createThreat=createThreat;
+      this.automatic=automatic;this.random=random;this.plan=automatic?(plan||makeStationPlan(maxStops,random)):null;
+      this.kind=null;this.skipped=0;this.departureStrike=null;this.stationVisits=[];
       this.stop=0;this.target=0;this.phase='ready';this.elapsed=0;this.duration=0;
       this.distance=0;this.speed=0;this.totalDistance=0;this.stationElapsed=0;
       this.doorFraction=0;this.closingFrom=0;this.actors=[];
       this.accepted=0;this.left=0;this.events=[];this.knocks=0;
     }
     get atStation(){return ['opening','open','closing','sealed'].includes(this.phase);}
+    get stationVisible(){
+      return this.atStation||this.phase==='departing'||this.phase==='passing'||(this.automatic&&this.phase==='travel'&&this.kind!=='infested'&&this.duration-this.elapsed<=1.55);
+    }
+    get stationOffset(){
+      if(this.phase==='departing')return 16*Math.pow(clamp(this.elapsed/this.duration,0,1),2);
+      if(this.phase==='passing')return lerp(-16,16,clamp(this.elapsed/this.duration,0,1));
+      if(this.automatic&&this.phase==='travel'&&this.stationVisible)return -16*(1-smooth(clamp(1-(this.duration-this.elapsed)/1.55,0,1)));
+      return 0;
+    }
     get pending(){return this.actors.filter(a=>a.status==='approach'||a.status==='waiting').length;}
     get canClose(){return this.phase==='opening'||this.phase==='open';}
     get canDepart(){return this.phase==='ready'||this.phase==='sealed';}
@@ -50,17 +103,44 @@
     next(){
       if(!this.canDepart)return false;
       const left=this.actors.filter(a=>(a.status==='approach'||a.status==='waiting')&&!a.data.isMimic).length;
-      this.left+=left;this.actors=[];this.doorFraction=0;
+      this.left+=left;this.actors=[];this.doorFraction=0;this.departureStrike=null;
       if(this.stop>=this.maxStops){
         this.distance=0;this.speed=0;this.begin('finished');this.events.push({type:'finished',left});return true;
       }
-      this.target=this.stop+1;this.totalDistance=138+(this.target*17)%58;
+      const previousSpeed=this.speed;this.target=this.stop+1;this.totalDistance=138+(this.target*17)%58;
       this.distance=this.totalDistance;this.speed=0;
-      this.begin('travel',8.8+(this.target%3)*.65);
+      if(this.automatic){
+        this.kind=this.plan[this.target-1]||'mixed';this.stationElapsed=0;
+        this.prepareAutomatic(this.target);
+      }
+      this.begin('travel',this.automatic?4.1+(this.target%3)*.38:8.8+(this.target%3)*.65);
+      if(this.automatic){
+        this.transit={entry:previousSpeed,cruise:14.2+(this.target%3)*.45,exit:this.kind==='infested'?11:0};
+        this.totalDistance=transitProfile(1,this.transit.entry,this.transit.cruise,this.transit.exit).distance*this.duration;
+        this.distance=this.totalDistance;this.speed=previousSpeed;
+      }
       this.events.push({type:'departed',target:this.target,left});return true;
+    }
+    prepareAutomatic(stop){
+      const kind=this.kind,people=scenarioPassengers(stop,kind,this.random);
+      const lanes=[-.43,.66,-.89,.91,0,-1.7,1.7,-2.4];
+      this.actors=people.map((data,i)=>({
+        data,startZ:kind==='infested'?-3.2-Math.floor(i/3)*1.8:-9.3-i*(kind==='rush'?2.55:.95),
+        startX:kind==='infested'?[-1.6,0,1.6][i%3]+(Math.floor(i/3)%2?.55:0):lanes[i%lanes.length],
+        eta:(kind==='rush'?2.66:4.6)+i*(kind==='rush'?.85:1.18)+((stop*13+i*7)%11)*.021,
+        status:'approach',index:i,enteredAt:null
+      }));
+      // Rush groups start farther apart in time, leaving a physical closing window.
     }
     arrive(){
       this.stop=this.target;this.distance=0;this.speed=0;this.stationElapsed=0;this.doorFraction=0;
+      if(this.automatic){
+        this.stationVisits.push({stop:this.stop,kind:this.kind});
+        if(this.kind==='infested'){
+          this.skipped++;this.speed=11;this.begin('passing',2.35);this.events.push({type:'skipped',stop:this.stop});return;
+        }
+        this.events.push({type:'arrived',stop:this.stop,total:this.actors.length});this.begin('opening',OPEN_TIME);return;
+      }
       const people=orderPassengers(Array.from(this.createPassengers(this.stop)||[]));
       const lanes=[-.43,.66,-.89,.91,0];
       this.actors=people.map((data,i)=>({
@@ -78,6 +158,20 @@
       }
       this.events.push({type:'arrived',stop:this.stop,total:people.length});this.begin('opening',OPEN_TIME);
     }
+    launchDeparture(){
+      // At the instant of sealing, the train starts moving. The remaining
+      // closest mimic can chase the moving door, reach it and land ONE hit.
+      const outside=this.visualActors().filter(p=>p.status==='approach'||p.status==='waiting');
+      const candidates=outside.filter(p=>p.data.isMimic).sort((a,b)=>b.z-a.z);
+      const lastMonster=outside.length>0&&outside.every(p=>p.data.isMimic)?candidates[0]:null;
+      this.departureStrike=null;
+      if(lastMonster){
+        const reach=clamp(Math.hypot(lastMonster.x,lastMonster.z+.66)/5.8,.16,2.6);
+        this.departureStrike={id:lastMonster.data.id,x:lastMonster.x,z:lastMonster.z,reach,hitAt:reach+.23,hit:false};
+      }
+      this.speed=.75;this.begin('departing',this.departureStrike?Math.max(1.25,this.departureStrike.hitAt+.42):1.15);
+      this.events.push({type:'pullingAway',stop:this.stop});
+    }
     close(){
       if(!this.canClose)return false;
       this.closingFrom=this.doorFraction;
@@ -91,11 +185,32 @@
       while(remaining>1e-8){
         const step=Math.min(remaining,.05,this.phase==='travel'?Math.max(1e-8,this.duration-this.elapsed):.05);
         remaining-=step;
+        if(this.phase==='departing'||this.phase==='passing'){
+          this.elapsed+=step;
+          if(this.phase==='departing'){
+            this.speed=.75+10.5*clamp(this.elapsed/this.duration,0,1);
+            const k=this.departureStrike;
+            if(k&&!k.hit&&this.elapsed+1e-8>=k.hitAt){
+              k.hit=true;this.knocks++;this.events.push({type:'doorImpact',id:k.id,escape:true});
+            }
+          }
+          if(this.elapsed+1e-8>=this.duration){
+            // Every left-behind civilian is counted once; no admission after the seal.
+            if(this.phase==='passing')this.actors=[];
+            this.begin('sealed');this.next();
+          }
+          continue;
+        }
         if(this.phase==='travel'){
           this.elapsed+=step;
           const t=clamp(this.elapsed/this.duration,0,1);
-          this.distance=this.totalDistance*(1-smooth(t));
-          this.speed=(this.totalDistance/this.duration)*6*t*(1-t);
+          if(this.automatic){
+            const profile=transitProfile(t,this.transit.entry,this.transit.cruise,this.transit.exit);
+            this.distance=Math.max(0,this.totalDistance-profile.distance*this.duration);this.speed=profile.speed;
+          }else{
+            this.distance=this.totalDistance*(1-smooth(t));
+            this.speed=(this.totalDistance/this.duration)*6*t*(1-t);
+          }
           if(t>=.9999999)this.arrive();
           continue;
         }
@@ -125,6 +240,7 @@
         }
         // Only closed, blocked doors can be struck. One reactor per leaf,
         // capped in count and volume; no forced reopening or surprise attack.
+        if(this.phase==='sealed'&&this.automatic){this.launchDeparture();continue;}
         if(this.phase==='sealed'){
           const occupied=new Set(this.actors.filter(a=>a.reactionAt!=null).map(a=>a.reactionSlot));
           for(const a of this.actors){
@@ -144,7 +260,11 @@
       return this.events.splice(0);
     }
     visualActors(){
-      if(!this.atStation)return [];
+      if(!this.stationVisible)return [];
+      if(this.phase==='passing'||(this.phase==='travel'&&this.automatic)){
+        return this.actors.map(a=>({data:a.data,x:a.startX+this.stationOffset,z:a.startZ,walk:0,yaw:0,status:'approach',distance:-a.startZ,
+          anomaly:revealStrength(a.data,-a.startZ),strike:0,reacting:false,velocity:0}));
+      }
       return this.actors.filter(a=>a.status!=='aboard').map(a=>{
         let x,z,walk=0,yaw=0;
         if(a.status==='approach'){
@@ -169,9 +289,23 @@
             strike=f<=.55?smooth(clamp(f/.55,0,1)):1-smooth(clamp((f-.55)/.52,0,1));
           }
         }
+        let velocity;
+        if(this.phase==='departing'){
+          x+=this.stationOffset;
+          const k=this.departureStrike;
+          if(k?.id===a.data.id){
+            const t=this.elapsed,approach=clamp(t/k.reach,0,1),contactX=k.x<0?-.38:.38;
+            x=lerp(k.x,contactX,smooth(approach));z=lerp(k.z,-.66,approach);
+            walk=t<k.reach?1:0;velocity=t<k.reach?Math.min(6,Math.hypot(k.x,k.z+.66)/k.reach):0;
+            const f=t-k.reach;strike=f<0?0:f<=.23?smooth(f/.23):1-smooth(clamp((f-.23)/.24,0,1));
+            reacting=t>=k.reach;
+            if(t>k.hitAt)x+=this.stationOffset*smooth(clamp((t-k.hitAt)/.42,0,1));
+            yaw=0;
+          }else{walk=0;velocity=0;}
+        }
         const distance=Math.max(0,-z);
         return {data:a.data,x,z,walk,yaw,status:a.status,distance,anomaly:revealStrength(a.data,distance),
-          strike,reacting,hand:a.reactionSlot===0?'Right':'Left'};
+          strike,reacting,velocity,hand:(this.departureStrike?.id===a.data.id?this.departureStrike.x<0:a.reactionSlot===0)?'Right':'Left'};
       });
     }
   }
@@ -241,7 +375,7 @@
     const color=(c,k)=>new THREE.Color(c).multiplyScalar(k).getHex();
     function mat(c,rough=.86,skin=false){
       const m=new THREE.MeshStandardMaterial({color:c,roughness:rough,metalness:0,skinning:skin});
-      m.userData.baseColor=c;mats.push(m);return m;
+      m.userData.baseColor=c;m.userData.uvSkin=skin;mats.push(m);return m;
     }
     const coatColor=data.coat??0x5d6966,skinColor=data.skin??0xaa8064,pantsColor=data.trousers??0x343b44;
     const coat=mat(coatColor),sleeve=mat(coatColor,.86,true),pants=mat(pantsColor),trouser=mat(pantsColor,.91,true),
@@ -433,6 +567,11 @@
       const tint=new THREE.Color().setRGB(lerp(.36,1,data.heat??.73),lerp(.68,.48,data.heat??.73),lerp(.92,.21,data.heat??.73));
       mats.forEach(m=>{m.color.setHex(m.userData.baseColor);if(on)m.color.lerp(tint,.78);});
     }
+    function uv(on,strength=1){
+      const signal=data.uvSignal??(data.isMimic?.82:.12);
+      mats.forEach(m=>{if(m.emissive){m.emissive.setHex(m.userData.uvSkin?(signal>.5?0x20dbc7:0x6750ad):0x5146a1);
+        m.emissiveIntensity=on?strength*(m.userData.uvSkin?(signal>.5?.18+signal*.88:.08+signal*.22):.055):0;}});
+    }
     function solveLeg(l,z,ankleY,pitch,reverse=false){
       // Sagittal two-bone IK keeps the shoe on the floor during the stance.
       let down=pelvis.position.y-hipOffset-ankleY;
@@ -488,7 +627,7 @@
       if(Number.isFinite(cue.anomaly)&&data.isMimic)head.rotation.z+=cue.anomaly*.25;
     }
     function dispose(){skeletons.forEach(s=>s.dispose());geos.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());}
-    model.userData.actor={data,profile:p,pose,thermal,dispose,rig:{pelvis,torso,head,arms,legs}};
+    model.userData.actor={data,profile:p,pose,thermal,uv,dispose,rig:{pelvis,torso,head,arms,legs}};
     pose(0,0);return model;
   }
 
@@ -603,7 +742,7 @@
       fixtures.push({light,diffuser,baseLevel,offset:i*1.97,stable:i===0});
     }
     // Stable inspection light preserves visibility even while distant tubes fade.
-    lighting(portal,0xe0d9bb,1.3,5.7,0,2.43,-.85);
+    const inspectionLight=lighting(portal,0xe0d9bb,1.3,5.7,0,2.43,-.85);
     box(portal,'Scuffed platform edge',12,.016,.17,0,.016,-.24,mats.edge);
     box(portal,'Drain channel',.08,.012,12,1.62,.014,-7.6,mats.dark);
     const signCanvas=document.createElement('canvas');signCanvas.width=512;signCanvas.height=96;
@@ -615,10 +754,35 @@
     }
     const sign=new THREE.Mesh(new THREE.PlaneGeometry(2.65,.42),new THREE.MeshBasicMaterial({map:signTexture}));sign.position.set(0,3.15,-15.28);portal.add(sign);
     label(1);
-    const tunnel=new THREE.Group();scene.add(tunnel);
-    box(tunnel,'Tunnel side through door',14,3.8,.15,0,1.8,-3.25,mats.dark);
-    const runningLights=[];
-    for(let i=0;i<4;i++)runningLights.push(box(tunnel,'Passing lamp',.42,.18,.04,-5+i*3.5,2.6,-3.13,mats.lamp));
+    // Repeating textured service bays slide past the side window at a speed
+    // tied to the train. The platform moves through the same tunnel, not a cut.
+    const tunnel=new THREE.Group();tunnel.name='Moving service tunnel';scene.add(tunnel);
+    const tunnelBays=[],BAY_WIDTH=3.75,BAY_COUNT=13,SPAN=BAY_WIDTH*BAY_COUNT;
+    const tunnelWall=new THREE.MeshStandardMaterial({color:0x626d67,map:concreteTex,roughness:.93});
+    const tunnelFloor=new THREE.MeshStandardMaterial({color:0x49514e,map:floorTex,roughness:.88});
+    const mutedLamp=new THREE.MeshBasicMaterial({color:0x899d94});
+    for(let i=0;i<BAY_COUNT;i++){
+      const g=new THREE.Group();g.name='Cable and concrete tunnel bay';tunnel.add(g);
+      box(g,'Concrete tunnel wall',BAY_WIDTH+.025,3.82,.22,0,1.88,-4.15,tunnelWall);
+      box(g,'Trackside service ledge',BAY_WIDTH,.18,1.76,0,.025,-3.2,tunnelFloor);
+      box(g,'Dark drain channel',BAY_WIDTH,.05,.26,0,-.01,-2.25,mats.dark);
+      box(g,'Vertical seam',.11,3.65,.12,-1.82,1.82,-3.98,mats.metal);
+      box(g,'Electrical conduit',BAY_WIDTH,.075,.075,0,2.93,-3.91,mats.rust);
+      box(g,'Lower conduit',BAY_WIDTH,.045,.06,0,2.69,-3.90,mats.metal);
+      if(i%2===0){
+        box(g,'Service light shield',.57,.25,.20,.62,2.55,-3.96,mats.metal);
+        box(g,'Passing lamp',.44,.11,.035,.62,2.55,-3.835,mutedLamp);
+      }else if(i%3===0){
+        box(g,'Maintenance box',.40,.48,.14,.82,1.36,-3.97,mats.rust);
+      }
+      g.position.x=(i-(BAY_COUNT-1)/2)*BAY_WIDTH;tunnelBays.push(g);
+    }
+    lighting(tunnel,0x9eb2a8,.87,8,0,2.8,-1.8);
+    lighting(tunnel,0x768e93,.46,6,-4,2.1,-1.7);
+    // Dark backing prevents a blank void between the moving platform and tunnel.
+    const backing=new THREE.Group();scene.add(backing);
+    box(backing,'Deep railway retaining wall',65,4.5,.30,0,2.2,-20.5,mats.dark);
+    box(backing,'Trackside ground',65,.22,20,0,-.18,-10.5,mats.dark);
     const vestibule=new THREE.Group();scene.add(vestibule);
     box(vestibule,'Train threshold',3.8,.12,2.4,0,-.055,.90,mats.metal);
     box(vestibule,'Interior left jamb',.38,2.48,.22,-1.29,1.24,.03,mats.metal);
@@ -634,22 +798,46 @@
       box(g,'Door side frame',.055,2.2,.08,side*.53,1.10,0,mats.metal);
       leaves.push({g,s:side});
     }
-    lighting(vestibule,0xbecfbe,.72,4,0,2.21,.65);
-    scene.add(new THREE.AmbientLight(0x91a39a,.30));
-    let stationNumber=-1,doorFraction=0,lightingTime=0;
+    const cabinLight=lighting(vestibule,0xbecfbe,.72,4,0,2.21,.65);
+    const ambient=new THREE.AmbientLight(0x91a39a,.30);scene.add(ambient);
+    const uvLamp=new THREE.SpotLight(0x7654ff,0,10,Math.PI*.31,.65,1.45);
+    uvLamp.name='Ultraviolet inspection beam';uvLamp.position.set(0,2.20,.24);
+    uvLamp.target.position.set(0,1.05,-4.5);scene.add(uvLamp,uvLamp.target);
+    const uvGlass=new THREE.MeshBasicMaterial({color:0x232039});
+    box(vestibule,'UV emitter',.54,.07,.045,0,2.29,-.12,uvGlass);
+    const infestationSign=new THREE.Group();portal.add(infestationSign);
+    for(const side of [-1,1]){
+      box(infestationSign,'Damaged emergency lamp',.16,.20,.12,side*1.82,2.32,-2.8,new THREE.MeshBasicMaterial({color:0xa02f33}));
+      box(infestationSign,'Abandoned safety barricade',.13,.78,1.6,side*2.9,.39,-3.85,mats.rust);
+    }
+    infestationSign.visible=false;
+    let stationNumber=-1,doorFraction=0,lightingTime=0,tunnelScroll=0,uvLevel=0,platformOffset=0;
     let flicker=!(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
     const actors=new Map();
     function update(route,dt,thermalOn,renderActors=true){
-      const onPlatform=route.atStation;
-      portal.visible=onPlatform;tunnel.visible=!onPlatform;
+      const onPlatform=route.stationVisible??route.atStation,uvOn=!!(route.automatic&&thermalOn);
+      platformOffset=route.stationOffset||0;
+      portal.visible=onPlatform;portal.position.x=platformOffset;tunnel.visible=!route.atStation||Math.abs(platformOffset)>.02;
+      infestationSign.visible=route.kind==='infested'&&onPlatform;
+      const number=route.phase==='travel'?route.target:route.stop;
+      if(onPlatform&&number!==stationNumber){stationNumber=number;label(number);}
       lightingTime+=dt;
-      if(onPlatform&&route.stop!==stationNumber){stationNumber=route.stop;label(route.stop);}
+      uvLevel=uvOn?1:0;uvLamp.intensity=uvOn?5.0:0;
+      uvGlass.color.setHex(uvOn?0x9678ff:0x232039);
+      ambient.intensity=uvOn?.13:.30;cabinLight.intensity=uvOn?.22:.72;inspectionLight.intensity=uvOn?.30:1.3;
+      tunnelScroll+=Math.max(0,route.speed||0)*dt*.95;
+      for(const [i,g] of tunnelBays.entries()){
+        g.position.x=((i*BAY_WIDTH+tunnelScroll+SPAN*.5)%SPAN+SPAN)%SPAN-SPAN*.5;
+        // Only the actual opening passes the window; the adjacent tunnel stays.
+        g.visible=!onPlatform||Math.abs(g.position.x-platformOffset)>7.8;
+      }
       for(const f of fixtures){
         const t=lightingTime+f.offset;
         // Slow irregular fades (not strobe flashes); nearby inspection stays steady.
         const dip=Math.pow(Math.max(0,Math.sin(t*.81+Math.sin(t*.22))),8);
         const level=f.stable||!flicker?1:clamp(.84+.09*Math.sin(t*2.25)+.07*Math.sin(t*1.38)-dip*.58,.24,1);
-        f.light.intensity=f.baseLevel*level;
+        const dim=uvOn?.32:route.kind==='infested'?.58:1;
+        f.light.intensity=f.baseLevel*level*dim;
         f.diffuser.color.setRGB(.75*level,.83*level,.72*level);
       }
       const visuals=route.visualActors?route.visualActors():(route.current&&route.pose()? [{data:route.current,...route.pose()}]:[]);
@@ -663,18 +851,22 @@
         const prev=actor.userData.lastGround;
         const velocity=Number.isFinite(p.velocity)?p.velocity:prev&&dt>0?Math.hypot(p.x-prev.x,p.z-prev.z)/dt:1.63*p.walk;
         actor.userData.lastGround={x:p.x,z:p.z};
-        actor.position.set(p.x,.014,p.z);actor.rotation.y=p.yaw;if(renderActors)actor.userData.actor.pose(dt,p.walk,false,velocity,{distance:p.distance??Math.max(0,-p.z),anomaly:p.anomaly,strike:p.strike,hand:p.hand,reacting:p.reacting});actor.userData.actor.thermal(thermalOn);
+        actor.position.set(p.x,.014,p.z);actor.rotation.y=p.yaw;if(renderActors)actor.userData.actor.pose(dt,p.walk,false,velocity,{distance:p.distance??Math.max(0,-p.z),anomaly:p.anomaly,strike:p.strike,hand:p.hand,reacting:p.reacting});actor.userData.actor.thermal(thermalOn&&!route.automatic);
+        const uvRange=clamp(1-(Math.hypot(p.x*.65,p.distance??Math.max(0,-p.z))-1.2)/6.4,0,1);
+        actor.userData.actor.uv?.(uvOn,uvRange);
       }
       doorFraction=Number.isFinite(route.doorFraction)?route.doorFraction:lerp(doorFraction,route.doorOpen?1:0,Math.min(1,dt*5.8));
-      leaves.forEach(({g,s})=>g.position.x=s*(.56+.98*doorFraction));
-      runningLights.forEach(l=>{l.position.x+=route.speed*dt*.32;if(l.position.x>6.5)l.position.x-=14;});
+      const impactAge=route.phase==='departing'&&route.departureStrike?.hit?route.elapsed-route.departureStrike.hitAt:Infinity;
+      const vibration=impactAge>=0&&impactAge<.25?Math.sin(impactAge*74)*.022*Math.exp(-impactAge*12):0;
+      leaves.forEach(({g,s})=>{g.position.x=s*(.56+.98*doorFraction);g.position.z=vibration;});
+
     }
     return {scene,camera,portal,tunnel,leaves,update,getCandidate:()=>actors.values().next().value||null,
       getActorPositions:()=>Array.from(actors.values()).map(a=>({id:a.userData.actor.data.id,position:a.position.toArray(),asset:a.userData.actor.asset||'procedural',modelIndex:a.userData.actor.modelIndex??null})),
       getDoorFraction:()=>doorFraction,setFlicker:value=>{flicker=!!value;},getFlicker:()=>flicker,
-      getLightLevels:()=>fixtures.map(f=>f.light.intensity)};
+      getLightLevels:()=>fixtures.map(f=>f.light.intensity),getUV:()=>({on:uvLevel===1,intensity:uvLamp.intensity}),getTravel:()=>({visible:portal.visible,offset:platformOffset,tunnelScroll,infested:infestationSign.visible})};
   }
-  const api={Route,createPassengers,makePursuer,revealStrength,appearanceProfile,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
+  const api={Route,makeStationPlan,scenarioPassengers,createPassengers,makePursuer,revealStrength,appearanceProfile,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ParadaInspection=api;
 })(typeof window!=='undefined'?window:globalThis);

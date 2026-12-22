@@ -22,6 +22,16 @@ const mesh=a=>{const m=[];a.traverse(o=>{if(o.isSkinnedMesh)m.push(o)});return m
  assert.equal(m[0].material,c[0].material);assert.equal(new Set(m.map(x=>x.skeleton)).size,1);
  clone.userData.actor.thermal(true);assert.notEqual(m[0].material,c[0].material);
  clone.userData.actor.thermal(false);assert.equal(m[0].material,c[0].material);
+ const body=a=>mesh(a).find(x=>x.name==='body');
+ const human=body(people[0]),mimic=body(people[1]),originalHuman=human.material,originalMimic=mimic.material;
+ people[0].userData.actor.uv(true,1);people[1].userData.actor.uv(true,1);
+ assert.ok(mimic.material.emissiveIntensity>human.material.emissiveIntensity*3);
+ assert.notEqual(human.material,originalHuman);assert.notEqual(mimic.material,originalMimic);
+ assert.equal(body(clone).material,originalHuman);
+ people[1].userData.actor.uv(true,0);assert.equal(mimic.material.emissiveIntensity,0);
+ people[0].userData.actor.uv(false);people[1].userData.actor.uv(false);
+ assert.equal(human.material,originalHuman);assert.equal(mimic.material,originalMimic);
+ console.log('PASS UV fluorescence is private, distance-dependent, stronger in mimics and reversibly restores normal skin');
  console.log('PASS all six actual GLBs parse; cloned geometry and materials are shared, skeleton and thermal state independent');
  function finite(a){a.updateMatrixWorld(true);a.traverse(o=>{assert.ok(o.matrixWorld.elements.every(Number.isFinite));if(o.isSkinnedMesh){o.skeleton.update();assert.ok(o.skeleton.boneMatrices.every(Number.isFinite));}});}
  for(let i=0;i<6;i++){
@@ -43,5 +53,5 @@ const mesh=a=>{const m=[];a.traverse(o=>{if(o.isSkinnedMesh)m.push(o)});return m
  const final=makePassenger(T,{id:'final',modelIndex:0});assert.equal(mesh(final)[0].geometry,m[0].geometry);final.userData.actor.dispose();
  assert.equal(P50Characters.stats().live,0);
  console.log('PASS 6 rigs walk, sit in a rotated carriage, reveal, and strike; finite bone/skin transforms; templates survive disposal');
- console.log('2 GLB checks passed (real geometry/rigs, mocked image decoding; no pixel or FPS assertion)');
+ console.log('3 GLB checks passed (real geometry/rigs, mocked image decoding; no pixel or FPS assertion)');
 })().catch(e=>{console.error(e);process.exitCode=1;});

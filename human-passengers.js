@@ -74,7 +74,7 @@
        hot.map=normal.map;hot.alphaMap=normal.alphaMap;
        // Preserve cut-out hair/eyelashes but the heat color remains obvious on body/clothes.
      }
-     materials.push({o,normal,hot});
+     materials.push({o,normal,hot,fluor:null,skin:o.name==='body'||o.name.startsWith('eyes_')});
    });
    const motion=new root.P50GameMotion.Actor(model,i);
    const scale=clamp(data.height||1,.89,1.35);wrapper.scale.setScalar(scale);live++;
@@ -104,8 +104,24 @@
      const c=new T.Color().setRGB(.20+.80*heat,.43+.24*(1-heat),.93-.78*heat);
      for(const {o,normal,hot} of materials){hot.color.copy(c);o.material=on?hot:normal;}
    }
-   function dispose(){if(disposed)return;disposed=true;live--;for(const {hot} of materials)hot.dispose();skel?.dispose();}
-   wrapper.userData.actor={data,pose,thermal,dispose,modelIndex:i,asset:'glb',motion};pose(0,0,false);return wrapper;
+   let uvActive=false;
+   function uv(on,strength=1){
+     const power=clamp(strength,0,1),signal=clamp(data.uvSignal??(data.isMimic?.82:.12),0,1);
+     if(!on&&!uvActive)return;
+     for(const m of materials){
+       if(!on){m.o.material=m.normal;continue;}
+       if(!m.fluor)m.fluor=m.normal.clone();
+       const f=m.fluor;
+       if(f.emissive){
+         f.emissive.setHex(m.skin?(signal>.5?0x20dbc7:0x6750ad):0x5146a1);
+         f.emissiveIntensity=power*(m.skin?(signal>.5?.18+signal*.88:.08+signal*.22):.055);
+       }
+       m.o.material=f;
+     }
+     uvActive=on;
+   }
+   function dispose(){if(disposed)return;disposed=true;live--;for(const {hot,fluor} of materials){hot.dispose();fluor?.dispose();}skel?.dispose();}
+   wrapper.userData.actor={data,pose,thermal,uv,dispose,modelIndex:i,asset:'glb',motion};pose(0,0,false);return wrapper;
  }
  root.P50Characters={preload,make,indexOf,ready:()=>templates.length===ids.length,stats:()=>({templates:templates.length,loads,live})};
 })(typeof window!=='undefined'?window:globalThis);

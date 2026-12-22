@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>PARADA 50 — Cabina y vagones</title>
+  <title>PARADA 50 — Inspección de puerta</title>
   <style>
     * { box-sizing: border-box; user-select: none; }
     body {
@@ -181,6 +181,22 @@
       body.cctv-view #viewControls{bottom:112px;gap:3px;padding:3px;}
       body.cctv-view #viewControls button{font-size:10px;min-height:32px;}
     }
+    #routeUV{display:none;}
+    body.door-only #viewControls,body.door-only #cameraHeader,body.door-only #portraitHint,body.door-only #routeNext{display:none!important;}
+    body.door-only #routeUV{display:block;background:#292242;border-color:#8872be;color:#e5d9ff;}
+    body.door-only #routeUV[aria-pressed="true"]{background:#6c4bb1;color:#fff;border-color:#cbb0ff;}
+    body.door-only #routeButtons{grid-template-columns:1.65fr 1fr;}
+    body.door-only #hud .panel:first-child>div:nth-child(2),
+    body.door-only #hud .panel:first-child>div:nth-child(4),
+    body.door-only #hud .panel:last-child>div:nth-child(n+2){display:none;}
+    body.door-only #hud .panel{max-width:52vw;padding:7px 10px;font-size:clamp(10px,2.5vw,13px);}
+    body.door-only #routeControls{max-width:490px;width:calc(100% - 20px);padding:9px;bottom:max(9px,env(safe-area-inset-bottom));}
+    body.door-only #routeButtons button{min-height:54px;font-size:clamp(13px,3.4vw,16px);}
+    body.door-only #uiLog{min-height:0;margin-top:6px;}
+    @media(max-height:480px) and (orientation:landscape){
+      body.door-only #routeControls{padding:5px;width:min(70vw,490px);}
+      body.door-only #routeButtons button{min-height:39px;font-size:12px;}
+    }
     #scanlines {
       position: fixed;
       inset: 0;
@@ -218,8 +234,9 @@
   <div id="routeButtons">
     <button id="routeClose" type="button" disabled>Cerrar puerta [E]</button>
     <button id="routeNext" type="button">Siguiente parada [N]</button>
+    <button id="routeUV" type="button" aria-pressed="false">LUZ UV</button>
   </div>
-  <div id="uiLog" role="status">Pulsa Siguiente parada para comenzar.</div>
+  <div id="uiLog" role="status">El tren partirá automáticamente.</div>
 </div>
 
 <div id="hud">
@@ -249,12 +266,10 @@
 <div id="overlay">
   <h1>PARADA 50</h1>
   <p>
-    Eres el conductor del último tren de evacuación.<br><br>
-    Pulsa <b>Siguiente parada</b>. El tren acelera y frena automáticamente.<br>
-    Al llegar, las puertas se abren solas y las personas se acercan de frente.<br>
-    Algo puede venir detrás. Observa el monitor y decide cuándo <b>Cerrar puerta</b>.<br>
-    Cerrar demasiado pronto deja personas fuera; esperar demasiado permite que algo entre.<br>
-    Las puertas tardan en cerrar. No podrás volver a abrirlas en esa parada.
+    Rescata a los supervivientes de la última ruta de evacuación.<br><br>
+    El tren viaja y abre las puertas automáticamente. Observa a quienes se acercan y utiliza la <b>luz UV</b> para detectar señales anómalas a corta distancia.<br>
+    Pulsa <b>Cerrar puerta</b> cuando debas impedir que algo entre. El tren partirá inmediatamente.<br>
+    Algunas estaciones son demasiado peligrosas para detenerse.
   </p>
   <div id="assetStatus" role="status" aria-live="polite"></div>
   <button id="startBtn">ARRANCAR LOCOMOTORA</button>
@@ -265,9 +280,9 @@
 <script src="laboratorio-humanos/vendor/GLTFLoader.js"></script>
 <script src="laboratorio-humanos/vendor/SkeletonUtils.js"></script>
 <script src="passenger-motion.js?v=06"></script>
-<script src="human-passengers.js?v=06"></script>
+<script src="human-passengers.js?v=07"></script>
 <script src="train-interior.js?v=06"></script>
-<script src="station-inspection.js?v=061"></script>
+<script src="station-inspection.js?v=07"></script>
 <script>
 (() => {
   // =========================================================
@@ -368,7 +383,9 @@
   // Dos cámaras virtuales para CCTV: interior de vagón y exterior trasera
   const doorTarget=new THREE.WebGLRenderTarget(512,320,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBAFormat});
   const doorRig=ParadaInspection.buildCamera(THREE,512/320);
-  const route=new ParadaInspection.Route({maxStops:50,createPassengers:ParadaInspection.createPassengers});
+  const urlOptions=new URLSearchParams(location.search);
+  const classicMode=urlOptions.get('debug')==='route'&&urlOptions.get('mode')==='classic';
+  const route=new ParadaInspection.Route({maxStops:50,createPassengers:ParadaInspection.createPassengers,automatic:!classicMode});
   const cctvWagonCam = new THREE.PerspectiveCamera(82, 448 / 280, 0.08, 40);
   cctvWagonCam.position.set(1000, 2.05, -4.4);
   cctvWagonCam.lookAt(1000, 1.0, 2.5);
@@ -582,6 +599,7 @@
     started: false,
     gameOver: false,
     labMode: false,
+    doorOnly:!classicMode,
     cctvFullscreen: false,
     cctvAngle: 0,
     activeView: 'wagon',
@@ -630,10 +648,10 @@
   }
 
   function seatedCount(w){return w.passengers.filter(p=>!p.standing).length;}
-  function freeSeats(){return state.wagons.reduce((n,w)=>n+Math.max(0,w.capacity-seatedCount(w)),0);}
+  function freeSeats(){if(state.doorOnly&&!state.labMode)return Infinity;return state.wagons.reduce((n,w)=>n+Math.max(0,w.capacity-seatedCount(w)),0);}
   function spaceWagon(){return state.wagons.find(w=>seatedCount(w)<w.capacity)||null;}
   function nextStop(){
-    if(!state.started||state.gameOver||state.labMode||!route.next())return;
+    if(!state.started||state.gameOver||state.labMode||state.doorOnly||!route.next())return;
     state.doorsOpen=false;syncRouteControls();
   }
   function closeDoors(){
@@ -643,7 +661,7 @@
     logMsg('Cerrando puertas…');playNoise(.25,.025);syncRouteControls();
   }
   function completeBoard(candidate){
-    const seat=spaceWagon(),wagon=seat||(candidate.isPursuer?state.wagons[state.wagons.length-1]:null);
+    const seat=spaceWagon(),wagon=seat||(state.doorOnly?state.wagons.reduce((best,w)=>!best||w.passengers.length<best.passengers.length?w:best,null):candidate.isPursuer?state.wagons[state.wagons.length-1]:null);
     if(!wagon){
       if(candidate.isPursuer){logMsg('Algo ha alcanzado el tren.');endGame(false);}
       return;
@@ -652,7 +670,7 @@
     wagon.hasMonster=wagon.passengers.some(p=>p.isMimic);
     // Keep the census neutral: the camera, not a warning label, gives the clues.
     if(route.phase!=='closing'&&route.phase!=='sealed')logMsg('Personas subiendo al tren. Vigila el andén.');
-    refreshCCTV();
+    if(!state.doorOnly)refreshCCTV();
   }
   function onArrival(){
     // Consequences are visible in the passenger census; no alarm or jump cut
@@ -667,7 +685,7 @@
       }
       wagon.hasMonster=infiltrators.length>0;
     }
-    if(missing){logMsg('El recuento de pasajeros cambió durante el trayecto. Revisa los vagones.');refreshCCTV();}
+    if(missing){logMsg('El recuento de pasajeros cambió durante el trayecto.');if(!state.doorOnly)refreshCCTV();}
   }
   function processRouteEvents(events){
     for(const e of events){
@@ -678,12 +696,16 @@
       }else if(e.type==='arrived'){
         state.stopIndex=e.stop;onArrival();
         logMsg('Puertas abriendo automáticamente. Observa a quienes se acercan.');
+      }else if(e.type==='skipped'){
+        state.stopIndex=e.stop;logMsg('Estación infestada. Pasando de largo.',true);
+      }else if(e.type==='pullingAway'){
+        logMsg('Partiendo de la estación.');playTone(64,'triangle',.45,.045,98);
       }else if(e.type==='accepted'){
         completeBoard(e.candidate);
       }else if(e.type==='sealed'){
-        logMsg('Puertas cerradas. Puedes continuar a la siguiente parada.');
+        logMsg(state.doorOnly?'Puerta sellada.':'Puertas cerradas. Puedes continuar a la siguiente parada.');
       }else if(e.type==='doorImpact'){
-        playTone(78,'sine',.11,.025,48);playNoise(.085,.012);
+        playTone(78,'sine',.11,e.escape?.055:.025,48);playNoise(.10,e.escape?.035:.012);
       }else if(e.type==='finished'){
         state.stopIndex=route.maxStops;endGame(true);
       }
@@ -691,7 +713,7 @@
   }
 
   function cycleCctvCamera() {
-    if (!state.started || state.gameOver) return;
+    if (!state.started || state.gameOver || state.doorOnly&&!state.labMode) return;
     if (state.wagons.length === 0) {
       state.camIndex = 'ext';
     } else if (state.camIndex === 'ext') {
@@ -748,17 +770,17 @@
 
   function toggleThermal() {
     if (!state.started || state.gameOver) return;
-    if (state.battery <= 1 && !state.thermalOn) {
+    if (!state.doorOnly&&state.battery <= 1 && !state.thermalOn) {
       logMsg('¡Batería térmica agotada! Necesitas electricistas.', true);
       return;
     }
     state.thermalOn = !state.thermalOn;
     if(!state.labMode) playTone(state.thermalOn ? 620 : 380, 'sine', 0.12, 0.06);
-    refreshCCTV();syncViewControls();
+    if(!state.doorOnly)refreshCCTV();syncViewControls();
   }
 
   function uncoupleRearWagon() {
-    if (!state.started || state.gameOver) return;
+    if (!state.started || state.gameOver || state.doorOnly&&!state.labMode) return;
     if (state.labMode) { logMsg('El laboratorio no modifica la composición del tren.'); return; }
     if (route.atStation&&route.phase!=='sealed'){logMsg('Espera a que las puertas se cierren.');return;}
     if (state.wagons.length === 0) {
@@ -791,6 +813,10 @@
   function viewLabel(){return state.activeView==='door'?(state.humanLab?'MODELO '+(state.sampleIndex+1)+' / 6 · PRUEBA':'PUERTA · INSPECCIÓN'):cameraLabel();}
   function syncViewControls() {
     document.body.classList.toggle('cctv-view',state.cctvFullscreen);
+    document.body.classList.toggle('door-only',state.doorOnly&&!state.labMode);
+    const uv=document.getElementById('routeUV');
+    uv.setAttribute('aria-pressed',String(state.thermalOn));uv.textContent=state.thermalOn?'UV · ENCENDIDA':'LUZ UV';
+    uv.disabled=!state.started||state.gameOver;
     document.getElementById('viewToggle').setAttribute('aria-pressed',String(state.cctvFullscreen&&state.activeView==='wagon'));
     document.getElementById('viewDoor').setAttribute('aria-pressed',String(state.cctvFullscreen&&state.activeView==='door'));
     document.getElementById('viewToggle').textContent=state.cctvFullscreen&&state.activeView==='wagon'?'V · Cabina':'V · Vagones';
@@ -804,7 +830,7 @@
     document.getElementById('cameraHeader').textContent=viewLabel();
   }
   function focusView(type) {
-    if(!state.started||state.gameOver)return;
+    if(!state.started||state.gameOver||state.doorOnly&&!state.labMode)return;
     state.cctvFullscreen=!(state.cctvFullscreen&&state.activeView===type);
     state.activeView=type;syncViewControls();
   }
@@ -814,18 +840,18 @@
     const lab=state.labMode,phase=route.phase;
     const key=[lab,phase,route.pending,route.target,route.stop,state.doorsOpen,state.gameOver,state.wagons.length,freeSeats()].join('|');
     if(key===routeUiKey)return;routeUiKey=key;
-    const labels={ready:'LISTO PARA PARTIR',travel:'EN TRAYECTO A '+String(route.target).padStart(2,'0'),opening:'ABRIENDO PUERTAS',open:'PUERTAS ABIERTAS',closing:'CERRANDO PUERTAS',sealed:'PUERTAS CERRADAS',finished:'RECORRIDO COMPLETADO'};
+    const labels={ready:'LISTO PARA PARTIR',travel:'EN TRAYECTO A '+String(route.target).padStart(2,'0'),opening:'ABRIENDO PUERTAS',open:'PUERTAS ABIERTAS',closing:'CERRANDO PUERTAS',sealed:'PUERTAS CERRADAS',departing:'SALIENDO DE LA ESTACIÓN',passing:'ESTACIÓN INFESTADA · SIN PARADA',finished:'RECORRIDO COMPLETADO'};
     document.getElementById('uiRoutePhase').textContent=lab?'LABORATORIO SIN AMENAZAS':labels[phase];
     document.getElementById('uiQueue').textContent=lab?'Cámaras de prueba':(route.atStation?route.pending+' en andén':route.stop+' de 50 paradas');
     const close=document.getElementById('routeClose'),next=document.getElementById('routeNext');
     close.disabled=state.gameOver||(!lab&&!route.canClose);
     next.disabled=lab||state.gameOver||!route.canDepart;
-    close.textContent=lab?'E · '+(state.doorsOpen?'Cerrar puerta':'Abrir puerta'):phase==='closing'?'Cerrando…':phase==='sealed'?'Puerta cerrada':'Cerrar puerta [E]';
+    close.textContent=lab?'E · '+(state.doorsOpen?'Cerrar puerta':'Abrir puerta'):phase==='closing'?'Cerrando…':(phase==='sealed'||phase==='departing'||phase==='travel'||phase==='passing')?'PUERTA CERRADA':state.doorOnly?'CERRAR PUERTA':'Cerrar puerta [E]';
     next.textContent=lab?'Modo inspección':phase==='travel'?'Viajando…':route.stop===route.maxStops?'Finalizar ruta [N]':'Siguiente parada [N]';
     document.getElementById('viewDetach').disabled=lab||state.gameOver||!state.wagons.length||(route.atStation&&phase!=='sealed');
   }
   function switchCctvAngle() {
-    if (!state.started || state.gameOver || state.camIndex==='ext') return;
+    if (!state.started || state.gameOver || state.camIndex==='ext'||state.doorOnly&&!state.labMode) return;
     state.cctvAngle=1-state.cctvAngle;
     interior.setCamera(cctvWagonCam,state.cctvAngle); syncViewControls();
   }
@@ -834,6 +860,7 @@
   document.getElementById('viewAngle').addEventListener('click',switchCctvAngle);
   document.getElementById('viewDoor').addEventListener('click',()=>focusView('door'));
   document.getElementById('viewThermal').addEventListener('click',toggleThermal);
+  document.getElementById('routeUV').addEventListener('click',toggleThermal);
   document.getElementById('viewDetach').addEventListener('click',uncoupleRearWagon);
   document.getElementById('routeNext').addEventListener('click',nextStop);
   document.getElementById('routeClose').addEventListener('click',closeDoors);
@@ -847,6 +874,11 @@
     if ([' ','arrowup','arrowdown'].includes(k)) e.preventDefault();
     state.keys[k] = true;
     if (e.repeat) return;
+    if(state.doorOnly&&!state.labMode){
+      if(k==='e'||k===' ')closeDoors();
+      if(k==='t'||k==='u')toggleThermal();
+      return;
+    }
     if (k === 'v') toggleCctvView();
     if (k === 'd') focusView('door');
     if (k === 'n') nextStop();
@@ -907,10 +939,13 @@
     state.distanceToStop=0;
     stationGroup.position.z=0;
     state.camIndex=0;
-    refreshCCTV();
-    syncViewControls();
-    syncRouteControls();
-    logMsg('Pulsa Siguiente parada. El tren se encargará del viaje.');
+    if(state.doorOnly){
+      state.activeView='door';state.cctvFullscreen=true;route.next();
+      logMsg('En camino a la primera estación.');
+    }else{
+      refreshCCTV();logMsg('Pulsa Siguiente parada. El tren se encargará del viaje.');
+    }
+    syncViewControls();syncRouteControls();
     playTone(220, 'triangle', 0.4, 0.08, 330);
   });
 
@@ -932,7 +967,7 @@
   function startInteriorLab(mode) {
     if (state.started||assetLoading) return;
     state.started=true;
-    state.labMode=true;
+    state.labMode=true;state.doorOnly=false;
     state.humanLab=mode==='humanos';
     state.distanceToStop=0;
     stationGroup.position.z=0;
@@ -964,6 +999,7 @@
   document.getElementById('interiorLabBtn').addEventListener('click',startInteriorLab);
   const labRequest=new URLSearchParams(location.search).get('lab');
   const wantedLab=labRequest==='interior'||labRequest==='humanos';
+  document.getElementById('interiorLabBtn').hidden=!classicMode&&!wantedLab;
   if(window.P50Characters){
     const status=document.getElementById('assetStatus');
     const controls=['startBtn','interiorLabBtn'].map(id=>document.getElementById(id));
@@ -1005,6 +1041,7 @@
       Sobrevivientes salvados: <b class="good">${rescued}</b> personas.<br>
       Personas que quedaron fuera: ${route.left}<br>
       Personas perdidas: ${state.lostPassengers}<br>
+      Estaciones omitidas: ${route.skipped}<br>
       Vagones intactos: <b>${state.wagons.length}</b>
       ${extraNote}
     `;
@@ -1083,7 +1120,8 @@
       stationLight1.intensity=.85;stationLight2.intensity=.62;
   
       // Batería térmica
-      if (state.thermalOn) {
+      if (state.doorOnly) state.battery=100;
+      else if (state.thermalOn) {
         state.battery = Math.max(0, state.battery - 16 * dt);
         if (state.battery <= 0) { state.thermalOn = false; refreshCCTV(); syncViewControls(); }
       } else {
@@ -1097,7 +1135,7 @@
     }
     if(state.started){
       doorRig.update(state.labMode?state.labDoorSample:route,dt,state.thermalOn,!state.cctvFullscreen||state.activeView==='door');
-      if(!state.cctvFullscreen||state.activeView==='wagon')cctvPassengerSprites.children.forEach(actor=>actor.userData.actor?.pose(dt,0,actor.userData.seated!==false));
+      if(!state.doorOnly&&(!state.cctvFullscreen||state.activeView==='wagon'))cctvPassengerSprites.children.forEach(actor=>actor.userData.actor?.pose(dt,0,actor.userData.seated!==false));
       syncRouteControls();
     }
 
@@ -1181,7 +1219,7 @@
         actors:doorRig.getActorPositions(), flicker:doorRig.getFlicker(), doorLightLevels:doorRig.getLightLevels(),
         waitingCandidate:doorRig.getCandidate()?.position.toArray()||null,
         doorView:state.activeView==='door', monitoringDoor:doorRig.getDoorFraction(),
-        accepted:route.accepted,left:route.left,knocks:route.knocks,models:window.P50Characters?.stats(),
+        accepted:route.accepted,left:route.left,knocks:route.knocks,skipped:route.skipped,kind:route.kind,uv:doorRig.getUV(),travel:doorRig.getTravel(),doorOnly:state.doorOnly,models:window.P50Characters?.stats(),
         wagon:state.camIndex==='ext'?'ext':state.wagons[state.camIndex]?.id,
         angle:state.cctvAngle, expanded:state.cctvFullscreen, doors:state.doorsOpen,
         doorFraction:state.doorAnim, doorLeaves:interior.doorLeaves.map(d=>({side:d.side,offset:d.mesh.position.z-d.closedZ})),

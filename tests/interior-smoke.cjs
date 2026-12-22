@@ -119,7 +119,7 @@ test('Door camera is independent and shows an innocent sample in lab',()=>{
  assert.equal(h.snap().waitingCandidate[0],0);assert.equal(h.snap().waitingCandidate[2],-2.15);
  h.key('Escape');h.frames(1);
 });
-const game=harness('?debug=route');game.click('startBtn');game.frames(1);
+const game=harness('?debug=route&mode=classic');game.click('startBtn');game.frames(1);
 test('Normal game stays still until next-stop button, no manual driving',()=>{
  game.key('w');game.frames(120);game.key('w','keyup');assert.equal(game.snap().phase,'ready');assert.equal(game.snap().speed,0);
  game.click('routeNext');game.frames(180);assert.equal(game.snap().phase,'travel');assert.ok(game.snap().speed>0);assert.equal(game.snap().doors,false);
@@ -145,7 +145,7 @@ test('Only manually advancing after closure starts next stop; camera focus remai
  game.key('v');game.frames(1);assert.equal(game.snap().doorView,false);assert.equal(renderArgs[0].sceneName,'');
 });
 test('Waiting too long lets the entire group and the pursuer enter',()=>{
- const late=harness('?debug=route');late.click('startBtn');late.click('routeNext');late.key('d');late.frames(2100);
+ const late=harness('?debug=route&mode=classic');late.click('startBtn');late.click('routeNext');late.key('d');late.frames(2100);
  const q=late.snap();assert.equal(q.phase,'open');assert.ok(q.accepted>=4);assert.equal(q.pending,0);
  assert.equal(q.passengerCounts.reduce((a,b)=>a+b,0),q.accepted);late.click('routeClose');late.frames(90);assert.equal(late.snap().phase,'sealed');
 });
@@ -163,5 +163,32 @@ test('Human lab displays six harmless static comparison samples and optional wal
  for(let i=1;i<=5;i++){demo.click('viewSample');demo.frames(2);assert.equal(demo.snap().sampleIndex,i);assert.equal(demo.snap().actors.length,1);}
  demo.click('viewSample');demo.frames(2);assert.equal(demo.snap().sampleIndex,0);
  demo.click('viewWalk');demo.frames(2);assert.equal(demo.snap().sampleWalking,false);assert.equal(demo.snap().accepted,0);
+});
+const auto=harness('?debug=route');auto.click('startBtn');auto.frames(1);
+test('Default gameplay starts traveling immediately and locks into door-only mode',()=>{
+ const q=auto.snap();assert.equal(q.phase,'travel');assert.equal(q.doorOnly,true);assert.equal(q.doorView,true);assert.equal(q.expanded,true);
+ assert.ok(auto.classes.has('door-only'));assert.equal(renderArgs.length,1);
+ for(const k of ['v','d','n','b','c','x','Escape'])auto.key(k);
+ for(const id of ['viewToggle','viewDoor','viewNext','viewAngle','viewDetach','routeNext'])auto.click(id);
+ auto.frames(1);assert.equal(auto.snap().doorView,true);assert.equal(auto.snap().expanded,true);assert.equal(auto.snap().target,1);
+});
+test('Tunnel scrolls and the first station slides into frame before the doors open',()=>{
+ auto.frames(160);const a=auto.snap();assert.ok(a.travel.tunnelScroll>0);assert.equal(a.doors,false);
+ auto.frames(60);const b=auto.snap();assert.equal(b.travel.visible,true);assert.ok(b.travel.offset<0);assert.equal(b.doors,false);
+ auto.frames(140);const c=auto.snap();assert.equal(c.stop,1);assert.equal(c.phase,'open');assert.equal(c.travel.offset,0);assert.ok(c.actors.length>=3);
+});
+test('UV button lights the actual door scene; mode changes and restores without camera switching',()=>{
+ auto.click('routeUV');auto.frames(2);assert.equal(auto.snap().uv.on,true);
+ assert.ok(activeScene.getObjectByName('Ultraviolet inspection beam').intensity>0);
+ assert.ok(auto.text('routeUV').includes('ENCENDIDA'));assert.equal(auto.snap().doorView,true);
+ auto.frames(450);assert.equal(auto.snap().uv.on,true); // no hidden thermal battery failure
+ auto.key('u');auto.frames(1);assert.equal(auto.snap().uv.on,false);
+ assert.equal(activeScene.getObjectByName('Ultraviolet inspection beam').intensity,0);
+});
+test('One close input seals the door and moves the train to the next station without N',()=>{
+ auto.click('routeClose');auto.frames(1);assert.equal(auto.snap().phase,'closing');
+ auto.frames(75);assert.equal(auto.snap().phase,'departing');assert.ok(auto.snap().speed>0);assert.equal(auto.snap().doors,false);
+ auto.frames(150);assert.equal(auto.snap().phase,'travel');assert.equal(auto.snap().target,2);
+ assert.equal(auto.snap().doorView,true);
 });
 console.log(count+' checks passed with real Three.js geometry; WebGL pixels and device FPS were not tested.');
