@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <title>PARADA 50 - Tensión v0.9</title>
+  <title>PARADA 50 - Interior y Vagones Mejorados</title>
   <style>
     * { box-sizing: border-box; user-select: none; }
     body {
@@ -140,7 +140,7 @@
         ⚡ Elec: <span id="uiElec">0</span> | 🔧 Téc: <span id="uiTech">0</span> | ⚒️ Obr: <span id="uiWork">0</span>
       </div>
       <div style="margin-top:3px;">
-        BATERÍA UV/TÉRMICA: <span id="uiBat" class="cold">100%</span>
+        BATERÍA TÉRMICA: <span id="uiBat" class="cold">100%</span>
       </div>
       <div id="uiMonitorTip" style="font-size:11px; color:#80ed99;">CCTV [C]: VAGÓN 04</div>
     </div>
@@ -152,8 +152,7 @@
     <div class="panel controls-hint">
       <span class="key">W</span>/<span class="key">S</span> Tren &nbsp;|&nbsp;
       <span class="key">E</span> Puertas &nbsp;|&nbsp;
-      <span class="key">T</span> UV/Térmica &nbsp;|&nbsp;
-      <span class="key">F</span> Descarga UV &nbsp;|&nbsp;
+      <span class="key">T</span> Térmica &nbsp;|&nbsp;
       <span class="key">C</span> Cambiar Cámara &nbsp;|&nbsp;
       <span class="key">X</span> <span class="danger">DESACOPLE</span>
     </div>
@@ -168,9 +167,7 @@
   <p>
     Conduces el último tren de evacuación fuera de la ciudad.<br><br>
     • Frena en los andenes y abre puertas (<span class="key">E</span>). Mira por la ventana derecha cómo suben.<br>
-    • Usa la visión UV/térmica (<span class="key">T</span>) para detectar <span class="cold">monstruos disfrazados</span>. La batería dura poco: úsala en ráfagas.<br>
-    • No toda parada tiene gente. Y no toda parada vacía está vacía. Cierra la puerta en cuanto suban los civiles.<br>
-    • La <b>descarga UV (<span class="key">F</span>)</b> no mata: empuja al monstruo del vagón que ves en CCTV hacia atrás. En el último vagón, con puertas abiertas en una parada, lo expulsa al andén. Cierra rápido o vuelve a entrar.<br>
+    • Usa la visión térmica (<span class="key">T</span>) para detectar <span class="cold">monstruos disfrazados</span>.<br>
     • Cambia las cámaras del monitor CCTV con <span class="key">C</span> (o haz clic en el monitor) para vigilar cada vagón y el túnel trasero.<br>
     • Si un monstruo entra al vagón trasero, acciona el <b>DESACOPLE (<span class="key">X</span>)</b>.
   </p>
@@ -242,7 +239,7 @@
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x030406);
-  const mainFog = new THREE.FogExp2(0x030406, 0.026);
+  const mainFog = new THREE.FogExp2(0x040508, 0.022);
   scene.fog = mainFog;
 
   const camera = new THREE.PerspectiveCamera(70, RENDER_W / RENDER_H, 0.1, 180);
@@ -442,7 +439,7 @@
   // =========================================================
   // 4. LUCES Y CABINA DETALLADA
   // =========================================================
-  const ambient = new THREE.AmbientLight(0x1a2029, 0.34);
+  const ambient = new THREE.AmbientLight(0x28303d, 0.55);
   scene.add(ambient);
 
   const headlight = new THREE.SpotLight(0xfff1c9, 3.2, 68, Math.PI / 5.5, 0.55, 1.4);
@@ -451,7 +448,7 @@
   scene.add(headlight);
   scene.add(headlight.target);
 
-  const cabinLight = new THREE.PointLight(0xffb703, 0.48, 4.5);
+  const cabinLight = new THREE.PointLight(0xffb703, 0.65, 4.5);
   cabinLight.position.set(-0.3, 1.95, 0.2);
   scene.add(cabinLight);
 
@@ -746,11 +743,11 @@
   stationBackWall.position.set(5.9, 2.1, 0);
   stationGroup.add(stationBackWall);
 
-  const stationLight1 = new THREE.PointLight(0xd9f99d, 1.45, 20);
+  const stationLight1 = new THREE.PointLight(0xd9f99d, 2.2, 22);
   stationLight1.position.set(3.2, 3.6, 6);
   stationGroup.add(stationLight1);
 
-  const stationLight2 = new THREE.PointLight(0xd9f99d, 1.12, 20);
+  const stationLight2 = new THREE.PointLight(0xd9f99d, 1.8, 22);
   stationLight2.position.set(3.2, 3.6, -10);
   stationGroup.add(stationLight2);
 
@@ -868,7 +865,7 @@
   tubeFixture.position.set(0, 2.6, 0);
   cctvWagonGroup.add(tubeFixture);
 
-  const cctvWagonLight = new THREE.PointLight(0xb7e4c7, 1.65, 13);
+  const cctvWagonLight = new THREE.PointLight(0xb7e4c7, 2.1, 14);
   cctvWagonLight.position.set(0, 2.35, 0);
   cctvWagonGroup.add(cctvWagonLight);
 
@@ -901,7 +898,7 @@
     doorsOpen: false,
     doorAnim: 0, // 0 cerrada, 1 abierta
     thermalOn: false,
-    battery: 70, // menos batería: la UV se usa en ráfagas, no encendida fija
+    battery: 100,
     camIndex: 3, // 0..wagons.length-1 o 'ext'
     wagons: [
       { id: 1, capacity: 6, passengers: [], hasMonster: false },
@@ -914,21 +911,6 @@
     stationTimer: 0,
     stationBlackout: false,
     monsterAttackTimer: 0,
-    // Director de eventos de parada
-    stationEvent: 'normal', // empty | late-civilian | late-monster | trust-trap | normal
-    eventStage: 0,
-    eventTimer: 0,
-    doorsOpenedOnce: false,
-    civiliansTotal: 0,
-    civiliansBoarded: 0,
-    approachWarned: false,
-    // Puerta y UV
-    doorIntegrity: 100,
-    doorHitTimer: 0,
-    doorShake: 0,
-    uvCooldown: 0,
-    uvFlash: 0,
-    monsterStun: 0,
     mouseX: 0,
     mouseY: 0,
     keys: {}
@@ -953,17 +935,6 @@
     return { total, elec, tech, work };
   }
 
-  function spawnPlatformPerson(role, isMimic, px, pz, speed, type = 'passenger') {
-    const mat = new THREE.SpriteMaterial({ map: spriteTextures[role], transparent: true });
-    const spr = new THREE.Sprite(mat);
-    spr.scale.set(1.15, 1.75, 1);
-    spr.position.set(px, 1.78, pz);
-    platformSpritesGroup.add(spr);
-    const ent = { type, role, isMimic, sprite: spr, speed, boarded: false };
-    state.platformEntities.push(ent);
-    return ent;
-  }
-
   function setupStation(stopNum) {
     while (platformSpritesGroup.children.length) {
       platformSpritesGroup.remove(platformSpritesGroup.children[0]);
@@ -971,63 +942,41 @@
     state.platformEntities = [];
     state.chaserSpawned = false;
     state.stationTimer = 0;
-    state.eventStage = 0;
-    state.eventTimer = 0;
-    state.doorsOpenedOnce = false;
-    state.civiliansBoarded = 0;
-    state.approachWarned = false;
-    state.doorHitTimer = 0;
-    // Los obreros reparan la puerta entre paradas; sin obreros, solo un apaño.
-    const specsNow = countSpecialists();
-    state.doorIntegrity = Math.min(100, state.doorIntegrity + 12 + specsNow.work * 12);
+    state.stationBlackout = Math.random() < Math.min(0.65, stopNum * 0.015);
 
-    // Director de eventos: las dos primeras paradas enseñan, luego manda la duda.
-    let ev = 'normal';
-    if (stopNum > 2) {
-      const roll = Math.random();
-      if (roll < 0.16) ev = 'empty';            // vacía de verdad
-      else if (roll < 0.32) ev = 'late-civilian'; // parece vacía, viene un civil corriendo
-      else if (roll < 0.46) ev = 'late-monster';  // parece vacía, viene un monstruo corriendo
-      else if (roll < 0.66) ev = 'trust-trap';    // solo civiles... hasta que suben
-    }
-    state.stationEvent = ev;
-    state.stationBlackout = Math.random() <
-      Math.min(0.65, stopNum * 0.015 + ((ev === 'empty' || ev.startsWith('late')) ? 0.15 : 0));
-
+    const count = 3 + Math.floor(Math.random() * 4);
+    const mimicChance = Math.min(0.42, 0.12 + stopNum * 0.008);
     const roles = ['civilian', 'civilian', 'electrician', 'technician', 'worker'];
-    let count = 0;
-    if (ev === 'trust-trap') count = 3 + Math.floor(Math.random() * 3);
-    else if (ev === 'normal') count = 3 + Math.floor(Math.random() * 4);
-    // empty / late-*: el andén se ve vacío al llegar. Esa es la trampa.
 
-    const mimicChance = ev === 'trust-trap' ? 0 :
-      Math.min(0.42, 0.12 + stopNum * 0.008);
-    state.civiliansTotal = 0;
     for (let i = 0; i < count; i++) {
       const role = roles[Math.floor(Math.random() * roles.length)];
       const isMimic = Math.random() < mimicChance;
-      if (!isMimic) state.civiliansTotal++;
-      spawnPlatformPerson(role, isMimic,
-        2.5 + Math.random() * 2.1, -12 + Math.random() * 18,
-        1.9 + Math.random() * 1.1);
+      const mat = new THREE.SpriteMaterial({ map: spriteTextures[role], transparent: true });
+      const spr = new THREE.Sprite(mat);
+      spr.scale.set(1.15, 1.75, 1);
+
+      const px = 2.5 + Math.random() * 2.1;
+      const pz = -12 + Math.random() * 18;
+      spr.position.set(px, 1.78, pz);
+      platformSpritesGroup.add(spr);
+
+      state.platformEntities.push({
+        type: 'passenger',
+        role,
+        isMimic,
+        sprite: spr,
+        speed: 1.9 + Math.random() * 1.1,
+        boarded: false
+      });
     }
   }
 
-  function spawnLateCivilian() {
-    const roles = ['civilian', 'electrician', 'technician', 'worker'];
-    const role = roles[Math.floor(Math.random() * roles.length)];
-    spawnPlatformPerson(role, false, 3.4, -16.5, 3.7);
-    state.civiliansTotal++;
-    playTone(880, 'sine', 0.12, 0.05, 660);
-    logMsg('¡Espera! Alguien viene corriendo por el andén...');
-  }
-
-  function spawnChasingMonster(fast = false) {
+  function spawnChasingMonster() {
     state.chaserSpawned = true;
     const mat = new THREE.SpriteMaterial({ map: spriteTextures.monster, transparent: true });
     const spr = new THREE.Sprite(mat);
     spr.scale.set(1.35, 2.05, 1);
-    spr.position.set(3.4, 1.9, -16.5);
+    spr.position.set(3.4, 1.9, -17);
     platformSpritesGroup.add(spr);
 
     state.platformEntities.push({
@@ -1035,18 +984,11 @@
       role: 'monster',
       isMimic: true,
       sprite: spr,
-      speed: fast ? 5.4 + Math.min(1.8, state.stopIndex * 0.03)
-                  : 3.4 + Math.min(2.0, state.stopIndex * 0.04),
+      speed: 2.6 + Math.min(2.2, state.stopIndex * 0.05),
       boarded: false
     });
     playTone(110, 'sawtooth', 0.45, 0.09, 65);
-    if (state.stationEvent === 'trust-trap') {
-      logMsg('¡DETRÁS DE ELLOS! ¡CIERRA LA PUERTA YA!', true);
-    } else if (state.stationEvent === 'late-monster') {
-      logMsg('Algo viene corriendo por el andén. No suena humano.', true);
-    } else {
-      logMsg('¡SOMBRAS EN EL ANDÉN! ¡CIERRA PUERTAS A TIEMPO!', true);
-    }
+    logMsg('¡SOMBRAS EN EL ANDÉN! ¡CIERRA PUERTAS A TIEMPO!', true);
   }
 
   function cycleCctvCamera() {
@@ -1129,7 +1071,6 @@
         return;
       }
       state.doorsOpen = true;
-      state.doorsOpenedOnce = true;
       state.speed = 0;
       playNoise(0.25, 0.08);
       logMsg('Puertas abiertas. Mira por la ventana derecha y usa [T] Térmica.');
@@ -1148,50 +1089,6 @@
     }
     state.thermalOn = !state.thermalOn;
     playTone(state.thermalOn ? 620 : 380, 'sine', 0.12, 0.06);
-    refreshCCTV();
-  }
-
-  // La UV no mata: el monstruo huye de ella hacia la parte trasera.
-  // Vagón a vagón hasta el último; ahí, en parada con puertas abiertas,
-  // sale al andén (y tratará de volver a entrar). En marcha solo lo aturde,
-  // y la salida sigue siendo desacoplar. Coherente con el tren que ya existe.
-  function uvDischarge() {
-    if (!state.started || state.gameOver) return;
-    if (state.uvCooldown > 0) { logMsg('Descarga UV recargando...', true); return; }
-    const w = (state.camIndex !== 'ext') ? state.wagons[state.camIndex] : null;
-    if (!w || !w.hasMonster) {
-      logMsg('La descarga UV actúa en el vagón del CCTV. Localiza al monstruo con [C] primero.', true);
-      playTone(150, 'square', 0.1, 0.05);
-      return;
-    }
-    if (state.battery < 30) {
-      logMsg('Batería insuficiente para la descarga UV (necesita 30%).', true);
-      playTone(150, 'square', 0.1, 0.05);
-      return;
-    }
-    state.battery -= 30;
-    state.uvCooldown = 4;
-    state.uvFlash = 1;
-    playTone(1400, 'sawtooth', 0.35, 0.07, 300);
-    playNoise(0.3, 0.1);
-
-    const idx = state.wagons.indexOf(w);
-    const isRear = idx === state.wagons.length - 1;
-    const atStation = Math.abs(state.distanceToStop) < 16 && state.speed < 1.5;
-    if (!isRear) {
-      w.hasMonster = false;
-      state.wagons[idx + 1].hasMonster = true;
-      state.camIndex = idx + 1; // seguirlo por CCTV
-      logMsg(`La UV lo empujó al vagón ${state.wagons[idx + 1].id}. Síguelo por el CCTV.`);
-    } else if (atStation && state.doorsOpen) {
-      w.hasMonster = false;
-      spawnChasingMonster(true);
-      logMsg('¡LA UV LO EXPULSÓ AL ANDÉN! ¡CIERRA [E] YA O VUELVE A ENTRAR!', true);
-    } else {
-      state.monsterStun = 6;
-      state.monsterAttackTimer = 0;
-      logMsg('UV: monstruo aturdido 6 s en el vagón trasero. Expúlsalo en una parada con puertas abiertas, o desacopla [X].');
-    }
     refreshCCTV();
   }
 
@@ -1248,14 +1145,6 @@
 
     targetWagon.passengers.push({ role: entity.role });
     entity.boarded = true;
-    state.civiliansBoarded++;
-    if (state.stationEvent === 'trust-trap' && state.eventStage === 0 &&
-        state.civiliansBoarded >= state.civiliansTotal) {
-      // Calma falsa: ya subieron todos. El que viene detrás no es civil.
-      state.eventStage = 1;
-      state.eventTimer = 0;
-      logMsg('Ya están todos a bordo. Cierra y vámonos.');
-    }
     entity.sprite.visible = false;
     playTone(520, 'triangle', 0.08, 0.05);
     refreshCCTV();
@@ -1270,7 +1159,6 @@
     if (k === 'e' || k === ' ') toggleDoors();
     if (k === 't') toggleThermal();
     if (k === 'x') uncoupleRearWagon();
-    if (k === 'f') uvDischarge();
     if (k === 'c') cycleCctvCamera();
   });
   window.addEventListener('keyup', (e) => { state.keys[e.key.toLowerCase()] = false; });
@@ -1355,7 +1243,7 @@
       const specs = countSpecialists();
 
       // --- Acelerador y Freno ---
-      const maxSpeed = 38 + specs.tech * 2.5 - state.wagons.length * 1.0;
+      const maxSpeed = 32 + specs.tech * 2.5 - state.wagons.length * 1.2;
       if (state.keys['w'] || state.keys['arrowup']) {
         if (state.doorsOpen) logMsg('¡Cierra las puertas [E] antes de acelerar!', true);
         else state.throttle = 1;
@@ -1366,55 +1254,32 @@
       }
 
       if (state.throttle > 0 && !state.doorsOpen) {
-        state.speed = Math.min(maxSpeed, state.speed + 17 * dt);
+        state.speed = Math.min(maxSpeed, state.speed + 14 * dt);
       } else if (state.throttle < 0) {
-        state.speed = Math.max(0, state.speed - 28 * dt);
+        state.speed = Math.max(0, state.speed - 24 * dt);
       } else {
-        state.speed = Math.max(0, state.speed - 1.6 * dt);
+        state.speed = Math.max(0, state.speed - 2.2 * dt);
       }
 
       // Animar palanca, aguja del velocímetro, limpiaparabrisas y puerta corrediza
       throttleLever.rotation.x = -state.throttle * 0.45;
-      const speedNorm = Math.min(1, state.speed / 44);
+      const speedNorm = Math.min(1, state.speed / 38);
       needlePivot.rotation.z = 2.1 - speedNorm * 4.2;
       wiperPivot.rotation.z = Math.sin(now * 0.0022) * 0.7;
 
       state.doorAnim += ((state.doorsOpen ? 1 : 0) - state.doorAnim) * 0.18;
-      state.doorShake = Math.max(0, state.doorShake - dt * 2.6);
-      const shake = state.doorShake;
-      slidingDoorMesh.position.z = -1.6 - state.doorAnim * 1.15 +
-        (shake > 0 ? Math.sin(now * 0.09) * 0.05 * shake : 0);
-      slidingDoorMesh.position.x = 1.36 +
-        (shake > 0 ? Math.sin(now * 0.13) * 0.045 * shake : 0);
+      slidingDoorMesh.position.z = -1.6 - state.doorAnim * 1.15;
 
-      // Sensación de velocidad: FOV que se abre, vibración y faro inestable.
-      const targetFov = 70 + speedNorm * 11;
-      if (Math.abs(camera.fov - targetFov) > 0.05) {
-        camera.fov += (targetFov - camera.fov) * 0.06;
-        camera.updateProjectionMatrix();
-      }
-      camera.position.y = 1.46 + (state.speed > 1 ?
-        Math.sin(now * 0.045) * (0.008 + speedNorm * 0.022) : 0);
-      camera.position.x = (state.speed > 1 ?
-        Math.sin(now * 0.031) * speedNorm * 0.012 : 0) +
-        (shake > 0 ? Math.sin(now * 0.11) * 0.02 * shake : 0);
-      headlight.intensity = state.speed > 24 ?
-        3.2 - Math.max(0, Math.sin(now * 0.02)) * 0.55 : 3.2;
+      camera.position.y = 1.46 + (state.speed > 1 ? Math.sin(now * 0.045) * 0.011 : 0);
 
-      if (state.speed > 3 && now - lastClackTime > Math.max(85, 1500 / state.speed)) {
+      if (state.speed > 3 && now - lastClackTime > Math.max(120, 1800 / state.speed)) {
         lastClackTime = now;
-        playTone(65, 'triangle', 0.04, 0.03 + speedNorm * 0.035);
+        playTone(65, 'triangle', 0.04, 0.03);
       }
 
       // --- Avance túnel y estación ---
       state.distanceToStop -= state.speed * dt;
       stationGroup.position.z = -state.distanceToStop;
-      if (!state.approachWarned && state.distanceToStop < 65 &&
-          state.distanceToStop > 0 && state.speed > 19) {
-        state.approachWarned = true;
-        logMsg('Andén cerca y vas rápido. Frena [S].', true);
-        playTone(520, 'square', 0.09, 0.05);
-      }
       const inStationZone = Math.abs(state.distanceToStop) < 16;
 
       tunnelSegments.forEach(item => {
@@ -1438,7 +1303,7 @@
 
       // Animar luces del túnel pasando por las ventanas del vagón (en el CCTV)
       wagonWindowLights.forEach(strip => {
-        strip.position.z += Math.max(0.5, state.speed * 1.15) * dt;
+        strip.position.z += Math.max(0.5, state.speed * 0.85) * dt;
         if (strip.position.z > 6) strip.position.z = -6;
       });
 
@@ -1451,19 +1316,9 @@
       // Parpadeo de luz dentro del vagón si hay monstruo
       const activeWagon = state.camIndex !== 'ext' ? state.wagons[state.camIndex] : null;
       if (activeWagon && activeWagon.hasMonster) {
-        cctvWagonLight.intensity = Math.random() > 0.25 ? 1.8 : 0.2;
+        cctvWagonLight.intensity = Math.random() > 0.25 ? 2.2 : 0.25;
       } else {
-        cctvWagonLight.intensity = 1.65;
-      }
-
-      state.uvCooldown = Math.max(0, state.uvCooldown - dt);
-      state.uvFlash = Math.max(0, state.uvFlash - dt * 1.8);
-      state.monsterStun = Math.max(0, state.monsterStun - dt);
-      if (state.uvFlash > 0.25) {
-        cctvWagonLight.color.setHex(0x9d4dff);
-        cctvWagonLight.intensity = 3.2 * state.uvFlash;
-      } else if (activeWagon) {
-        cctvWagonLight.color.setHex(activeWagon.hasMonster ? 0xff2a3c : 0xb7e4c7);
+        cctvWagonLight.intensity = 2.0;
       }
 
       // Luces andén
@@ -1471,8 +1326,8 @@
         stationLight1.intensity = 0;
         stationLight2.intensity = 0;
       } else {
-        stationLight1.intensity = Math.random() > 0.05 ? 1.45 : 0.18;
-        stationLight2.intensity = 1.12;
+        stationLight1.intensity = Math.random() > 0.05 ? 2.2 : 0.3;
+        stationLight2.intensity = 1.8;
       }
 
       doorZoneMarker.material.color.setHex(
@@ -1484,7 +1339,7 @@
         if (state.stopIndex > state.maxStops) {
           endGame(true);
         } else {
-          state.distanceToStop = 175 + Math.random() * 65;
+          state.distanceToStop = 220 + Math.random() * 80;
           setupStation(state.stopIndex);
           logMsg(`Pasaste la parada ${state.stopIndex - 1}. Siguiente parada adelante.`);
         }
@@ -1492,32 +1347,9 @@
 
       if (inStationZone && state.speed < 1.5) {
         state.stationTimer += dt;
-        if (state.doorsOpenedOnce) state.eventTimer += dt;
-        const ev = state.stationEvent;
-        if (ev === 'empty') {
-          if (state.doorsOpenedOnce && state.eventStage === 0 && state.eventTimer > 6) {
-            state.eventStage = 1;
-            logMsg('Nadie. El andén está muerto. No pierdas tiempo aquí.');
-          }
-        } else if (ev === 'late-civilian') {
-          if (state.doorsOpenedOnce && state.eventStage === 0 && state.eventTimer > 2.8) {
-            state.eventStage = 1;
-            spawnLateCivilian();
-          }
-        } else if (ev === 'late-monster') {
-          if (state.doorsOpenedOnce && state.eventStage === 0 && state.eventTimer > 3.2) {
-            state.eventStage = 1;
-            spawnChasingMonster(true);
-          }
-        } else if (ev === 'trust-trap') {
-          // stage 1 = ya subieron los civiles; el rápido viene 1,1 s después.
-          if (state.eventStage === 1 && state.eventTimer > 1.1) {
-            state.eventStage = 2;
-            spawnChasingMonster(true);
-          }
-        } else if (!state.chaserSpawned) {
-          const chaseDelay = Math.max(6, 14 - state.stopIndex * 0.16);
-          if (state.stationTimer > chaseDelay) spawnChasingMonster(false);
+        const chaseDelay = Math.max(4.5, 13 - state.stopIndex * 0.16);
+        if (!state.chaserSpawned && state.stationTimer > chaseDelay) {
+          spawnChasingMonster();
         }
       }
 
@@ -1538,45 +1370,18 @@
             ent.sprite.position.x += (dx / dist) * ent.speed * dt;
             ent.sprite.position.z += (dz / dist) * ent.speed * dt;
           }
-        } else if (ent.type === 'chaser' && inStationZone && state.speed < 2) {
-          // Puerta cerrada: llega hasta ella y la golpea. Cada golpe
-          // sacude la puerta y la cabina, y baja su integridad.
-          const dx = 2.0 - ent.sprite.position.x;
+        } else if (ent.type === 'chaser') {
           const dz = -1.6 - ent.sprite.position.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist > 0.55) {
-            ent.sprite.position.x += (dx / dist) * ent.speed * 0.85 * dt;
-            ent.sprite.position.z += (dz / dist) * ent.speed * 0.85 * dt;
-          } else {
-            state.doorHitTimer -= dt;
-            if (state.doorHitTimer <= 0) {
-              state.doorHitTimer = 0.85;
-              state.doorShake = 1;
-              state.doorIntegrity -= 7 + state.stopIndex * 0.12;
-              playTone(52, 'sawtooth', 0.22, 0.14, 34);
-              playNoise(0.18, 0.12);
-              if (state.doorIntegrity <= 0) {
-                state.doorIntegrity = 30;
-                logMsg('¡ROMPIÓ LA PUERTA Y ENTRÓ!', true);
-                boardEntity(ent);
-              } else {
-                logMsg(`¡ESTÁ GOLPEANDO LA PUERTA! Integridad ${Math.round(state.doorIntegrity)}%. ¡Arranca o desacóplalo fuera!`, true);
-              }
-            }
-          }
-        } else if (ent.type === 'chaser' && state.speed >= 8) {
-          ent.boarded = true; // quedó atrás en el andén
-          ent.sprite.visible = false;
-          logMsg('Lo dejaste atrás en el andén.');
+          if (Math.abs(dz) > 1.2) ent.sprite.position.z += Math.sign(dz) * ent.speed * 0.65 * dt;
         }
       });
 
       // Batería térmica
       if (state.thermalOn) {
-        state.battery = Math.max(0, state.battery - 26 * dt);
+        state.battery = Math.max(0, state.battery - 16 * dt);
         if (state.battery <= 0) { state.thermalOn = false; refreshCCTV(); }
       } else {
-        state.battery = Math.min(100, state.battery + (2.2 + specs.elec * 3.2) * dt);
+        state.battery = Math.min(100, state.battery + (4 + specs.elec * 4.5) * dt);
       }
 
       // --- LEDs de vagones y Alarma en cabina ---
@@ -1607,7 +1412,7 @@
       const alertEl = document.getElementById('alertBanner');
       if (rearWagon && rearWagon.hasMonster) {
         alertEl.style.display = 'block';
-        if (state.monsterStun <= 0) state.monsterAttackTimer += dt;
+        state.monsterAttackTimer += dt;
         if (state.monsterAttackTimer > 3.5) {
           state.monsterAttackTimer = 0;
           if (rearWagon.passengers.length > 0) {
@@ -1636,8 +1441,7 @@
       document.getElementById('uiDist').textContent = `${Math.max(0, Math.round(state.distanceToStop))} m`;
       document.getElementById('uiSpeed').textContent = `${Math.round(state.speed * 3.6)} km/h`;
       const doorEl = document.getElementById('uiDoorState');
-      doorEl.textContent = (state.doorsOpen ? '[ABIERTAS]' : '[CERRADAS]') +
-        ` Puerta ${Math.round(state.doorIntegrity)}%`;
+      doorEl.textContent = state.doorsOpen ? '[ABIERTAS]' : '[CERRADAS]';
       doorEl.className = state.doorsOpen ? 'accent' : 'good';
 
       document.getElementById('uiWagons').textContent = state.wagons.length;
