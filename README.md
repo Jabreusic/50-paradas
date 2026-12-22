@@ -12,7 +12,8 @@ Abre el HTML en un navegador compatible con WebGL. Requiere internet para cargar
 | --- | --- |
 | W / S | Acelerar / frenar |
 | E | Puertas |
-| T | Visión térmica |
+| T | Visión UV/térmica (batería escasa, en ráfagas) |
+| F | Descarga UV: empuja al monstruo del vagón del CCTV hacia atrás; en el último vagón, en parada con puertas abiertas, lo expulsa al andén |
 | C | Cambiar cámara |
 | X | Desacoplar vagón |
 | Ratón | Mirar alrededor |
@@ -34,4 +35,9 @@ Abre el HTML en un navegador compatible con WebGL. Requiere internet para cargar
 5. Progresión aleatoria de 50 estaciones y prueba de partidas completas.
 6. Optimización, accesibilidad y pulido.
 
-El prototipo original se conserva sin modificaciones; las reglas y mejoras anteriores son objetivos para futuras versiones.
+## Versión de tensión v0.9
+
+- Director de eventos por parada (desde la parada 3): vacía de verdad (16%), parece vacía y viene un civil corriendo (16%), parece vacía y viene un monstruo corriendo (14%), solo civiles y un monstruo rápido detrás de ellos (20%) o parada normal con posibles imitadores (34%).
+- Más velocidad y sensación de velocidad (FOV dinámico, vibración, traqueteo), iluminación más oscura y batería UV/térmica reducida.
+- El monstruo que no entra golpea la puerta cerrada: la sacude, baja su integridad y puede romperla. Los obreros la reparan entre paradas.
+- Sacar monstruos sin desacoplar: la descarga UV (F) los empuja vagón a vagón hacia atrás y, en el último vagón con puertas abiertas en una parada, los expulsa al andén. Hay que cerrar rápido o vuelven a entrar. En marcha la UV solo aturde; la salida sigue siendo desacoplar (X).
