@@ -33,7 +33,7 @@ function element(id){
   querySelector:()=>element('nested'),className:'',tagName:'DIV'};
  return obj;
 }
-function harness(query){
+function harness(query,reduceMotion=false){
  const ui=new Map(), listeners={},classes=new Set();
  const document={
   getElementById:id=>{if(!ui.has(id))ui.set(id,element(id));return ui.get(id)},
@@ -42,7 +42,7 @@ function harness(query){
  };
  const location={search:query,href:'http://localhost/index.html'+query,assign:noop,reload:noop};
  const world={console, THREE, document, location, URL, URLSearchParams, performance:{now:()=>now},
-  innerWidth:1280,innerHeight:720,addEventListener:(t,fn)=>{(listeners[t]??=[]).push(fn)},
+  innerWidth:1280,innerHeight:720,matchMedia:q=>({matches:reduceMotion&&q.includes('prefers-reduced-motion')}),addEventListener:(t,fn)=>{(listeners[t]??=[]).push(fn)},
   requestAnimationFrame:fn=>{raf=fn;},Math,Uint8ClampedArray};
  world.window=world;
  vm.createContext(world);
@@ -173,22 +173,34 @@ test('Default gameplay starts traveling immediately and locks into door-only mod
  auto.frames(1);assert.equal(auto.snap().doorView,true);assert.equal(auto.snap().expanded,true);assert.equal(auto.snap().target,1);
 });
 test('Tunnel scrolls and the first station slides into frame before the doors open',()=>{
- auto.frames(160);const a=auto.snap();assert.ok(a.travel.tunnelScroll>0);assert.equal(a.doors,false);
+ auto.frames(160);const a=auto.snap();assert.ok(a.travel.tunnelScroll>0);assert.equal(a.doors,false);assert.ok(a.shake>0);assert.ok(Number.isFinite(a.doorCamera[0]));
  auto.frames(60);const b=auto.snap();assert.equal(b.travel.visible,true);assert.ok(b.travel.offset<0);assert.equal(b.doors,false);
  auto.frames(140);const c=auto.snap();assert.equal(c.stop,1);assert.equal(c.phase,'open');assert.equal(c.travel.offset,0);assert.ok(c.actors.length>=3);
 });
 test('UV button lights the actual door scene; mode changes and restores without camera switching',()=>{
  auto.click('routeUV');auto.frames(2);assert.equal(auto.snap().uv.on,true);
  assert.ok(activeScene.getObjectByName('Ultraviolet inspection beam').intensity>0);
- assert.ok(auto.text('routeUV').includes('ENCENDIDA'));assert.equal(auto.snap().doorView,true);
- auto.frames(450);assert.equal(auto.snap().uv.on,true); // no hidden thermal battery failure
+ assert.ok(auto.text('routeUV').includes('ON'));assert.equal(auto.snap().doorView,true);
+ auto.frames(450);assert.equal(auto.snap().uv.on,false);assert.equal(auto.snap().uv.locked,true);
+ assert.ok(auto.snap().uv.charge<20);assert.ok(auto.text('routeUV').includes('RECARGA'));
+ auto.key('u');auto.frames(1);assert.equal(auto.snap().uv.on,false);
+ auto.frames(110);assert.equal(auto.snap().uv.locked,false);assert.ok(auto.snap().uv.charge>=20);
+ auto.key('u');auto.frames(1);assert.equal(auto.snap().uv.on,true);
  auto.key('u');auto.frames(1);assert.equal(auto.snap().uv.on,false);
  assert.equal(activeScene.getObjectByName('Ultraviolet inspection beam').intensity,0);
 });
 test('One close input seals the door and moves the train to the next station without N',()=>{
  auto.click('routeClose');auto.frames(1);assert.equal(auto.snap().phase,'closing');
  auto.frames(75);assert.equal(auto.snap().phase,'departing');assert.ok(auto.snap().speed>0);assert.equal(auto.snap().doors,false);
+ assert.ok(auto.snap().shake>0);
+ const m=auto.snap().mission;assert.ok(m.goal>0&&m.rescued>=3);assert.equal(m.lastReport.stop,1);assert.equal(m.lastReport.abandoned,0);
+ assert.ok(auto.text('stationDebrief').includes(m.lastReport.rescued+' rescatados'));
+ assert.ok(auto.text('uiRescued').includes('/ '+m.goal));assert.equal(auto.text('uiAbandoned'),'0');
  auto.frames(150);assert.equal(auto.snap().phase,'travel');assert.equal(auto.snap().target,2);
  assert.equal(auto.snap().doorView,true);
+});
+test('Reduced motion preference cancels door-camera vibration without stopping the train',()=>{
+ const reduced=harness('?debug=route',true);reduced.click('startBtn');reduced.frames(120);
+ const q=reduced.snap();assert.ok(q.speed>0);assert.equal(q.shake,0);assert.deepEqual(Array.from(q.doorCamera),[0,1.43,1.22]);
 });
 console.log(count+' checks passed with real Three.js geometry; WebGL pixels and device FPS were not tested.');

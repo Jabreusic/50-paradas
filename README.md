@@ -2,16 +2,16 @@
 
 Juego indie de terror psicológico en primera persona. El conductor no abandona su asiento: debe alcanzar la estación 50 y rescatar personas sin permitir que las amenazas entren al tren.
 
-## Prototipo actual — Inspección automática v0.7
+## Prototipo actual — Misión de rescate v0.8
 
-La partida principal se juega exclusivamente desde la cámara frontal de la puerta. El botón inicial arranca el tren; los únicos controles durante la partida son **Cerrar puerta** y **Luz UV**.
+La partida principal se juega exclusivamente desde la cámara frontal de la puerta. Cada nueva partida prepara por adelantado el manifiesto de las 50 estaciones y la meta de rescate coincide exactamente con la cantidad variable de civiles de ese manifiesto. El botón inicial arranca el tren; los únicos controles durante la partida son **Cerrar puerta** y **Luz UV**.
 
 - El tren viaja, frena y abre las puertas de forma automática. El cierre físico tarda hasta 1.05 s; cuando termina, el tren empieza a acelerar sin otra orden. Si quedaron solamente impostores fuera, el más cercano corre tras el tren, alcanza la puerta y da un golpe durante la salida. El cierre no se reabre y no hay cortes de cámara ni jumpscares.
 - Hay 50 estaciones numeradas por recorrido. El orden cambia en cada partida: 10 grupos de civiles, 15 mixtos, 10 completamente falsos, 10 con carreras y 5 infestadas que se atraviesan sin detenerse ni abrir las puertas. La primera es tranquila y la última es jugable. Los humanos no aparecen detrás de un impostor que se acerca. Las personas pueden tener marcha inusual sin ser impostores.
 - Las estaciones infestadas muestran una multitud de ocho criaturas y marcas de emergencia durante el paso. La ruta mantiene el desplazamiento lateral de las estaciones, los módulos de túnel texturizados, conducciones, luminarias y parallax; la velocidad acompaña la aceleración y frenada sin sustituir instantáneamente la escena.
-- La UV es una iluminación violeta localizada en la puerta: los materiales de la piel y ojos reaccionan con fluorescencia más intensa en los impostores, visible especialmente de cerca. Se conservan albedo y texturas; no se usa la falsa visión térmica en este modo. La UV no consume batería para no depender de sistemas de vagones desactivados temporalmente.
-- Los seis GLB originales se reutilizan con movimiento adaptativo de espera, marcha, carrera, anomalía y golpe. Se registra quién logró entrar, quién quedó fuera y las infiltraciones, que tienen consecuencias acumuladas sobre los supervivientes. Temporalmente se admiten pasajeros de pie sin límite de asientos para que la ruta de 50 estaciones siga siendo jugable sin gestión de vagones. No se muestran avisos que etiqueten un individuo como monstruo.
-- Cabina, cámaras de vagones, exterior, térmica, desacoplar y navegación manual permanecen implementados, pero ocultos y sin atajos activos en la partida normal.
+- La UV es una iluminación violeta localizada en la puerta: los materiales de la piel y ojos reaccionan con fluorescencia más intensa en los impostores, visible especialmente de cerca. Se conservan albedo y texturas; no se usa la falsa visión térmica en este modo. La UV consume 15 puntos de batería por segundo (aprox. 6,7 s desde 100%). Al apagarla se recarga a 18 puntos/s tras una pausa de 0,65 s; al agotarse, se bloquea hasta recuperar el 20%. Se apaga automáticamente al iniciar el trayecto siguiente; se puede seguir usando durante la salida de emergencia.
+- Los seis GLB originales se reutilizan con movimiento adaptativo de espera, marcha, carrera, anomalía y golpe. Después de sellar cada parada, el informe muestra civiles rescatados y abandonados. El HUD conserva la meta, los supervivientes a salvo, las personas abandonadas y las desaparecidas a bordo. Una infiltración no termina la partida inmediatamente: cada tercer paso de estación puede provocar una desaparición por vagón infectado; la pérdida reduce la meta y se comunica sin mostrar ataques. Los infiltrados se revelan en el resultado final. El objetivo completo requiere salvar todos los civiles del manifiesto y llegar sin infiltrados. Temporalmente se admiten pasajeros de pie sin límite de asientos para que la ruta de 50 estaciones siga siendo jugable sin gestión de vagones. No se muestran avisos que etiqueten un individuo como monstruo.
+- Cabina, cámaras de vagones, exterior, térmica, desacoplar y navegación manual permanecen implementados, pero ocultos y sin atajos activos en la partida normal. Cinco perfiles de iluminación ambiental varían el color y la intensidad de las estaciones, independientemente del tipo de grupo. El movimiento del tren, el cierre y los golpes producen temblores breves, desactivados si el dispositivo solicita reducir el movimiento.
 
 ## Prueba
 
@@ -55,6 +55,7 @@ node tests/humanoid-smoke.cjs "$(pwd)/laboratorio-humanos/vendor/three.min.js"
 node tests/threat-smoke.cjs
 node tests/crowd-order-smoke.cjs
 node tests/automatic-route-smoke.cjs
+node tests/rescue-mission-smoke.cjs
 node tests/glb-integration.cjs
 ```
 

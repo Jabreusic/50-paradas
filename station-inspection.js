@@ -75,11 +75,62 @@
         uvSignal:mimic?.72+random()*.28:.06+random()*.14};
     });
   }
+  // Shared battery model, independent from the render loop and from wagons.
+  class UVBattery {
+    constructor(){this.charge=100;this.active=false;this.locked=false;this.delay=0;}
+    off(){if(this.active){this.active=false;this.delay=.65;}}
+    toggle(){
+      if(this.active){this.off();return true;}
+      if(this.locked||this.charge<8)return false;
+      this.active=true;this.delay=0;return true;
+    }
+    tick(dt){
+      if(!Number.isFinite(dt)||dt<=0)return false;
+      if(this.active){
+        const used=dt*15;
+        if(used>=this.charge){
+          const remaining=dt-this.charge/15;this.charge=0;this.active=false;this.locked=true;this.delay=.65;
+          if(remaining>0)this.tick(remaining);return true;
+        }
+        this.charge-=used;return false;
+      }
+      const wait=Math.min(dt,this.delay);this.delay-=wait;
+      this.charge=Math.min(100,this.charge+18*(dt-wait));
+      if(this.charge>=20)this.locked=false;
+      return false;
+    }
+  }
+  // Infiltrators stay onboard, and can move between cars to find civilians.
+  // A capped loss per infected carriage occurs every third station travelled.
+  // Keep victim identity in the result so the census is changed exactly once.
+  function advanceInfiltration(wagons,{allowCrossCar=true}={}){
+    const victims=[];
+    for(const wagon of wagons){
+      const impostors=wagon.passengers.filter(p=>p.isMimic);
+      wagon.hasMonster=impostors.length>0;
+      for(const p of impostors)p.exposure=(p.exposure||0)+1;
+      if(!impostors.some(p=>p.exposure>=3&&p.exposure%3===0))continue;
+      const car=wagon.passengers.some(p=>!p.isMimic)?wagon:
+        (allowCrossCar?wagons.find(w=>w.passengers.some(p=>!p.isMimic)):null);
+      if(!car)continue;
+      const index=car.passengers.findIndex(p=>!p.isMimic);
+      if(index>=0)victims.push(car.passengers.splice(index,1)[0]);
+    }
+    return victims;
+  }
   class Route {
     constructor({maxStops=50,createPassengers=()=>[],createThreat=makePursuer,automatic=false,plan=null,random=Math.random}={}){
       this.maxStops=maxStops;this.createPassengers=createPassengers;this.createThreat=createThreat;
       this.automatic=automatic;this.random=random;this.plan=automatic?(plan||makeStationPlan(maxStops,random)):null;
       this.kind=null;this.skipped=0;this.departureStrike=null;this.stationVisits=[];
+      // Assemble the entire run up front. The mission is the exact number of
+      // real people in this immutable manifest, not an invented target.
+      this.manifest=automatic?Array.from({length:maxStops},(_,i)=>{
+        const kind=this.plan[i]||'mixed';
+        return {stop:i+1,kind,people:scenarioPassengers(i+1,kind,random)};
+      }):[];
+      this.rescueTarget=this.manifest.reduce((n,s)=>n+s.people.filter(p=>!p.isMimic).length,0);
+      this.reports=[];this.rescued=0;this.infiltrated=0;this.lastReport=null;
       this.stop=0;this.target=0;this.phase='ready';this.elapsed=0;this.duration=0;
       this.distance=0;this.speed=0;this.totalDistance=0;this.stationElapsed=0;
       this.doorFraction=0;this.closingFrom=0;this.actors=[];
@@ -103,14 +154,14 @@
     next(){
       if(!this.canDepart)return false;
       const left=this.actors.filter(a=>(a.status==='approach'||a.status==='waiting')&&!a.data.isMimic).length;
-      this.left+=left;this.actors=[];this.doorFraction=0;this.departureStrike=null;
+      if(!this.automatic)this.left+=left;this.actors=[];this.doorFraction=0;this.departureStrike=null;
       if(this.stop>=this.maxStops){
         this.distance=0;this.speed=0;this.begin('finished');this.events.push({type:'finished',left});return true;
       }
       const previousSpeed=this.speed;this.target=this.stop+1;this.totalDistance=138+(this.target*17)%58;
       this.distance=this.totalDistance;this.speed=0;
       if(this.automatic){
-        this.kind=this.plan[this.target-1]||'mixed';this.stationElapsed=0;
+        this.kind=this.manifest[this.target-1].kind;this.stationElapsed=0;
         this.prepareAutomatic(this.target);
       }
       this.begin('travel',this.automatic?4.1+(this.target%3)*.38:8.8+(this.target%3)*.65);
@@ -122,7 +173,7 @@
       this.events.push({type:'departed',target:this.target,left});return true;
     }
     prepareAutomatic(stop){
-      const kind=this.kind,people=scenarioPassengers(stop,kind,this.random);
+      const kind=this.kind,people=this.manifest[stop-1].people.map(p=>({...p}));
       const lanes=[-.43,.66,-.89,.91,0,-1.7,1.7,-2.4];
       this.actors=people.map((data,i)=>({
         data,startZ:kind==='infested'?-3.2-Math.floor(i/3)*1.8:-9.3-i*(kind==='rush'?2.55:.95),
@@ -137,7 +188,7 @@
       if(this.automatic){
         this.stationVisits.push({stop:this.stop,kind:this.kind});
         if(this.kind==='infested'){
-          this.skipped++;this.speed=11;this.begin('passing',2.35);this.events.push({type:'skipped',stop:this.stop});return;
+          this.skipped++;this.speed=11;this.begin('passing',2.35);this.events.push({type:'skipped',stop:this.stop});this.recordReport(true);return;
         }
         this.events.push({type:'arrived',stop:this.stop,total:this.actors.length});this.begin('opening',OPEN_TIME);return;
       }
@@ -158,7 +209,19 @@
       }
       this.events.push({type:'arrived',stop:this.stop,total:people.length});this.begin('opening',OPEN_TIME);
     }
+    recordReport(skipped=false){
+      if(!this.automatic||this.lastReport?.stop===this.stop)return null;
+      const humans=this.actors.filter(a=>!a.data.isMimic);
+      const boarded=a=>a.status==='entering'||a.status==='aboard';
+      const rescued=humans.filter(boarded).length;
+      const abandoned=humans.length-rescued;
+      const infiltrators=this.actors.filter(a=>a.data.isMimic&&boarded(a)).length;
+      const report={stop:this.stop,rescued,abandoned,skipped,boarded:rescued+infiltrators,infiltrators};
+      this.reports.push(report);this.lastReport=report;this.rescued+=rescued;this.left+=abandoned;this.infiltrated+=infiltrators;
+      this.events.push({type:'stationReport',report});return report;
+    }
     launchDeparture(){
+      this.recordReport();
       // At the instant of sealing, the train starts moving. The remaining
       // closest mimic can chase the moving door, reach it and land ONE hit.
       const outside=this.visualActors().filter(p=>p.status==='approach'||p.status==='waiting');
@@ -636,6 +699,10 @@
     scene.fog=new THREE.FogExp2(0x101517,.043);
     const camera=new THREE.PerspectiveCamera(63,aspect,.07,43);
     camera.position.set(0,1.43,1.22);camera.lookAt(0,1.04,-6.0);
+    const baseCameraPosition=camera.position.clone(),baseCameraRotation=camera.quaternion.clone();
+    const reducedMotion=!!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    let shakeEnergy=0,shakeValue=0,previousPhase='',previousSpeed=0;
+    function impulse(amount=.45){if(!reducedMotion)shakeEnergy=Math.max(shakeEnergy,clamp(amount,0,1));}
     let seed=87129;
     const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
     // Original procedural material maps. No downloads or borrowed game art.
@@ -812,7 +879,15 @@
     }
     infestationSign.visible=false;
     let stationNumber=-1,doorFraction=0,lightingTime=0,tunnelScroll=0,uvLevel=0,platformOffset=0;
-    let flicker=!(root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    let flicker=!reducedMotion;
+    const lightProfiles=[
+      {color:0xb7d5c7,near:1.02,far:.75,ambient:.19},
+      {color:0xd6c6a0,near:.84,far:.64,ambient:.17},
+      {color:0x9fb9d9,near:.96,far:.52,ambient:.16},
+      {color:0xb5c9b3,near:1.14,far:.78,ambient:.22},
+      {color:0xc9b2af,near:.78,far:.59,ambient:.17}
+    ];
+    let profile=lightProfiles[0];
     const actors=new Map();
     function update(route,dt,thermalOn,renderActors=true){
       const onPlatform=route.stationVisible??route.atStation,uvOn=!!(route.automatic&&thermalOn);
@@ -820,11 +895,41 @@
       portal.visible=onPlatform;portal.position.x=platformOffset;tunnel.visible=!route.atStation||Math.abs(platformOffset)>.02;
       infestationSign.visible=route.kind==='infested'&&onPlatform;
       const number=route.phase==='travel'?route.target:route.stop;
-      if(onPlatform&&number!==stationNumber){stationNumber=number;label(number);}
+      if(onPlatform&&number!==stationNumber){
+        stationNumber=number;label(number);
+        if(route.automatic){profile=lightProfiles[(number*7+Math.floor(number/3))%lightProfiles.length];
+          for(const f of fixtures)f.light.color.setHex(profile.color);inspectionLight.color.setHex(profile.color);}
+      }
       lightingTime+=dt;
       uvLevel=uvOn?1:0;uvLamp.intensity=uvOn?5.0:0;
       uvGlass.color.setHex(uvOn?0x9678ff:0x232039);
-      ambient.intensity=uvOn?.13:.30;cabinLight.intensity=uvOn?.22:.72;inspectionLight.intensity=uvOn?.30:1.3;
+      const tense=!!route.automatic;
+      ambient.intensity=uvOn?.10:tense?profile.ambient:.30;
+      cabinLight.intensity=uvOn?.20:tense?.55:.72;
+      inspectionLight.intensity=uvOn?.25:tense?profile.near:1.3;
+      if(tense)scene.fog.density=uvOn?.052:.057;
+      // Stationary camera has no artificial idle shaking. Rail vibration is
+      // speed dependent, and discrete bumps decay smoothly after a physical event.
+      if(tense&&!reducedMotion){
+        if(previousPhase!==route.phase){
+          if(route.phase==='opening')impulse(.24);
+          if(route.phase==='departing')impulse(.40);
+          if(route.phase==='passing')impulse(.19);
+        }
+        const speed=Math.max(0,route.speed||0),rolling=clamp(speed/14,0,1);
+        const acceleration=dt>0?Math.min(1,Math.abs(speed-previousSpeed)/dt/16):0;
+        shakeEnergy*=Math.exp(-dt*5.4);
+        const amount=rolling*.12+acceleration*.05+shakeEnergy;
+        shakeValue=amount;
+        const t=lightingTime;
+        camera.position.copy(baseCameraPosition);
+        camera.position.x+=Math.sin(t*39+Math.sin(t*11))*amount*.068;
+        camera.position.y+=Math.sin(t*45)*amount*.052;
+        camera.position.z+=Math.sin(t*26)*shakeEnergy*.028;
+        camera.quaternion.copy(baseCameraRotation);
+        camera.rotateZ(Math.sin(t*31)*amount*.034);camera.rotateX(Math.sin(t*24)*amount*.018);
+      }else{shakeValue=0;camera.position.copy(baseCameraPosition);camera.quaternion.copy(baseCameraRotation);}
+      previousPhase=route.phase;previousSpeed=route.speed||0;
       tunnelScroll+=Math.max(0,route.speed||0)*dt*.95;
       for(const [i,g] of tunnelBays.entries()){
         g.position.x=((i*BAY_WIDTH+tunnelScroll+SPAN*.5)%SPAN+SPAN)%SPAN-SPAN*.5;
@@ -835,8 +940,8 @@
         const t=lightingTime+f.offset;
         // Slow irregular fades (not strobe flashes); nearby inspection stays steady.
         const dip=Math.pow(Math.max(0,Math.sin(t*.81+Math.sin(t*.22))),8);
-        const level=f.stable||!flicker?1:clamp(.84+.09*Math.sin(t*2.25)+.07*Math.sin(t*1.38)-dip*.58,.24,1);
-        const dim=uvOn?.32:route.kind==='infested'?.58:1;
+        const level=!flicker?1:f.stable?(route.automatic?.93+.07*Math.sin(t*.93):1):clamp(.78+.09*Math.sin(t*2.25)+.07*Math.sin(t*1.38)-dip*.52,.24,1);
+        const dim=uvOn?.28:route.automatic?(f.stable?profile.near*.72:profile.far)*(route.kind==='infested'?.65:1):1;
         f.light.intensity=f.baseLevel*level*dim;
         f.diffuser.color.setRGB(.75*level,.83*level,.72*level);
       }
@@ -864,9 +969,9 @@
     return {scene,camera,portal,tunnel,leaves,update,getCandidate:()=>actors.values().next().value||null,
       getActorPositions:()=>Array.from(actors.values()).map(a=>({id:a.userData.actor.data.id,position:a.position.toArray(),asset:a.userData.actor.asset||'procedural',modelIndex:a.userData.actor.modelIndex??null})),
       getDoorFraction:()=>doorFraction,setFlicker:value=>{flicker=!!value;},getFlicker:()=>flicker,
-      getLightLevels:()=>fixtures.map(f=>f.light.intensity),getUV:()=>({on:uvLevel===1,intensity:uvLamp.intensity}),getTravel:()=>({visible:portal.visible,offset:platformOffset,tunnelScroll,infested:infestationSign.visible})};
+      getLightLevels:()=>fixtures.map(f=>f.light.intensity),impulse,getShake:()=>shakeValue,getUV:()=>({on:uvLevel===1,intensity:uvLamp.intensity}),getTravel:()=>({visible:portal.visible,offset:platformOffset,tunnelScroll,infested:infestationSign.visible})};
   }
-  const api={Route,makeStationPlan,scenarioPassengers,createPassengers,makePursuer,revealStrength,appearanceProfile,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
+  const api={Route,UVBattery,advanceInfiltration,makeStationPlan,scenarioPassengers,createPassengers,makePursuer,revealStrength,appearanceProfile,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ParadaInspection=api;
 })(typeof window!=='undefined'?window:globalThis);

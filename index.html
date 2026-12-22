@@ -174,7 +174,7 @@
     @media(max-width:700px) and (orientation:portrait){
       body.cctv-view #hud .panel{font-size:10px;padding:5px;line-height:1.3;}
       body.cctv-view #hud .panel:first-child>div:nth-child(2){display:none;}
-      body.cctv-view #hud .panel:last-child>div:nth-child(2){display:none;}
+      body.cctv-view #hud .legacy-census>div:nth-child(2){display:none;}
       body.cctv-view #cameraHeader{top:86px;}
       body.lab-mode.cctv-view #labBadge{top:64px;font-size:10px;padding:3px 6px;}
       body.lab-mode.cctv-view #cameraHeader{top:87px;}
@@ -188,7 +188,7 @@
     body.door-only #routeButtons{grid-template-columns:1.65fr 1fr;}
     body.door-only #hud .panel:first-child>div:nth-child(2),
     body.door-only #hud .panel:first-child>div:nth-child(4),
-    body.door-only #hud .panel:last-child>div:nth-child(n+2){display:none;}
+    body.door-only #hud .legacy-census{display:none;}
     body.door-only #hud .panel{max-width:52vw;padding:7px 10px;font-size:clamp(10px,2.5vw,13px);}
     body.door-only #routeControls{max-width:490px;width:calc(100% - 20px);padding:9px;bottom:max(9px,env(safe-area-inset-bottom));}
     body.door-only #routeButtons button{min-height:54px;font-size:clamp(13px,3.4vw,16px);}
@@ -197,6 +197,18 @@
       body.door-only #routeControls{padding:5px;width:min(70vw,490px);}
       body.door-only #routeButtons button{min-height:39px;font-size:12px;}
     }
+    #missionHud,#stationDebrief,#missionBrief{display:none;}
+    body.door-only #missionHud{display:block;min-width:min(43vw,175px);font-variant-numeric:tabular-nums;text-align:right;}
+    #missionHud .mission-main{color:#e0eadf;font-weight:bold;font-size:clamp(11px,2.8vw,15px);}
+    #missionHud .mission-secondary{color:#d0bda1;font-size:10px;margin-top:3px;}
+    #missionHud .mission-loss{color:#eab0a9;font-size:10px;margin-top:2px;}
+    #missionTrack{height:4px;background:#303936;border-radius:2px;overflow:hidden;margin-top:6px;}
+    #missionFill{height:100%;width:0;background:#80caa0;transition:width .22s ease;}
+    body.door-only #stationDebrief:not([hidden]){display:block;padding:5px 7px;margin:0 0 6px;border-left:2px solid #9bb29d;background:#182824;color:#dfefde;font-size:11px;}
+    body.door-only #missionBrief{display:block;color:#d5dfcf;font-weight:bold;font-size:clamp(14px,4vw,19px);margin:3px 0 9px;}
+    body.door-only #routeUV{background-image:linear-gradient(90deg,rgba(153,121,231,.25) var(--uv-charge,100%),transparent var(--uv-charge,100%));}
+    body.door-only #routeUV:disabled{opacity:.7;}
+    @media(prefers-reduced-motion:reduce){#missionFill{transition:none;}}
     #scanlines {
       position: fixed;
       inset: 0;
@@ -231,6 +243,7 @@
 <div id="scanlines"></div>
 <div id="routeControls" aria-label="Operación del tren">
   <div id="routeStatus"><span id="uiRoutePhase">LISTO PARA PARTIR</span><span id="uiQueue">50 paradas</span></div>
+  <div id="stationDebrief" role="status" hidden></div>
   <div id="routeButtons">
     <button id="routeClose" type="button" disabled>Cerrar puerta [E]</button>
     <button id="routeNext" type="button">Siguiente parada [N]</button>
@@ -248,7 +261,7 @@
       <div>VAGONES: <span id="uiWagons" class="accent">4</span> | CAPACIDAD: <span id="uiCap">0 / 24</span></div>
     </div>
 
-    <div class="panel" style="text-align: right;">
+    <div class="panel legacy-census" style="text-align: right;">
       <div>A BORDO: <span id="uiSaved" class="good">0</span></div>
       <div style="font-size: 12px; color:#adb5bd;">
         ⚡ Elec: <span id="uiElec">0</span> | 🔧 Téc: <span id="uiTech">0</span> | ⚒️ Obr: <span id="uiWork">0</span>
@@ -257,6 +270,12 @@
         BATERÍA TÉRMICA: <span id="uiBat" class="cold">100%</span>
       </div>
       <div id="uiMonitorTip" style="font-size:11px; color:#80ed99;">CCTV [C]: VAGÓN 04</div>
+    </div>
+    <div class="panel" id="missionHud">
+      <div class="mission-main">RESCATADOS <span id="uiRescued" class="good">0 / 0</span></div>
+      <div class="mission-secondary">ABANDONADOS: <span id="uiAbandoned">0</span></div>
+      <div class="mission-loss">PERDIDOS A BORDO: <span id="uiLost">0</span></div>
+      <div id="missionTrack" aria-hidden="true"><div id="missionFill"></div></div>
     </div>
   </div>
 
@@ -269,8 +288,9 @@
     Rescata a los supervivientes de la última ruta de evacuación.<br><br>
     El tren viaja y abre las puertas automáticamente. Observa a quienes se acercan y utiliza la <b>luz UV</b> para detectar señales anómalas a corta distancia.<br>
     Pulsa <b>Cerrar puerta</b> cuando debas impedir que algo entre. El tren partirá inmediatamente.<br>
-    Algunas estaciones son demasiado peligrosas para detenerse.
+    Algunas estaciones son demasiado peligrosas para detenerse. La UV tiene batería limitada: se recarga al apagarla.
   </p>
+  <div id="missionBrief"></div>
   <div id="assetStatus" role="status" aria-live="polite"></div>
   <button id="startBtn">ARRANCAR LOCOMOTORA</button>
   <button id="interiorLabBtn">INSPECCIONAR TREN · SIN AMENAZAS</button>
@@ -282,7 +302,7 @@
 <script src="passenger-motion.js?v=06"></script>
 <script src="human-passengers.js?v=07"></script>
 <script src="train-interior.js?v=06"></script>
-<script src="station-inspection.js?v=07"></script>
+<script src="station-inspection.js?v=08"></script>
 <script>
 (() => {
   // =========================================================
@@ -612,6 +632,7 @@
     doorAnim: 0, // 0 cerrada, 1 abierta
     thermalOn: false,
     battery: 100,
+    uvBattery:new ParadaInspection.UVBattery(),
     camIndex: 3, // 0..wagons.length-1 o 'ext'
     wagons: [
       { id: 1, capacity: 6, passengers: [], hasMonster: false },
@@ -673,39 +694,67 @@
     if(!state.doorOnly)refreshCCTV();
   }
   function onArrival(){
-    // Consequences are visible in the passenger census; no alarm or jump cut
-    // identifies the passenger. Only the final report exposes the infiltration.
-    let missing=0;
-    for(const wagon of state.wagons){
-      const infiltrators=wagon.passengers.filter(p=>p.isMimic);
-      for(const p of infiltrators)p.exposure=(p.exposure||0)+1;
-      if(infiltrators.some(p=>p.exposure>=3&&p.exposure%3===0)){
-        const index=wagon.passengers.findIndex(p=>!p.isMimic);
-        if(index!==-1){wagon.passengers.splice(index,1);state.lostPassengers++;missing++;}
-      }
-      wagon.hasMonster=infiltrators.length>0;
+    const victims=ParadaInspection.advanceInfiltration(state.wagons,{allowCrossCar:state.doorOnly});
+    if(victims.length){
+      state.lostPassengers+=victims.length;
+      if(!state.doorOnly)refreshCCTV();
+      else{doorRig.impulse(.38);playTone(57,'sine',.34,.024,36);}
     }
-    if(missing){logMsg('El recuento de pasajeros cambió durante el trayecto.');if(!state.doorOnly)refreshCCTV();}
+    return victims.length;
+  }
+  function offUV(){
+    if(!state.doorOnly)return;
+    state.uvBattery.off();state.thermalOn=false;syncUV();
+  }
+  let missionKey='';
+  function syncMission(){
+    if(!state.doorOnly||state.labMode)return;
+    const alive=Math.max(0,route.rescued-state.lostPassengers),goal=route.rescueTarget,report=route.lastReport;
+    const show=!!report&&(route.phase==='departing'||route.phase==='travel'||route.phase==='passing'||route.phase==='finished');
+    const key=[alive,goal,route.left,state.lostPassengers,report?.stop,show].join('|');
+    if(key===missionKey)return;missionKey=key;
+    document.getElementById('uiRescued').textContent=alive+' / '+goal;
+    document.getElementById('uiAbandoned').textContent=String(route.left);
+    document.getElementById('uiLost').textContent=String(state.lostPassengers);
+    document.getElementById('missionFill').style.width=(goal?Math.min(100,alive/goal*100):0)+'%';
+    const box=document.getElementById('stationDebrief');box.hidden=!show;
+    if(report)box.textContent=report.skipped?'PARADA '+String(report.stop).padStart(2,'0')+' · Omitida (infestada)':
+      'PARADA '+String(report.stop).padStart(2,'0')+' · '+report.rescued+' rescatados · '+report.abandoned+' abandonados';
+  }
+  let uvKey='';
+  function syncUV(){
+    const uv=document.getElementById('routeUV');
+    if(!state.doorOnly){uv.setAttribute('aria-pressed',String(state.thermalOn));return;}
+    const battery=state.uvBattery,charge=Math.round(battery.charge);
+    const available=state.started&&!state.gameOver&&(route.atStation||route.phase==='departing');
+    const disabled=!available||(!battery.active&&(battery.locked||battery.charge<8));
+    const key=[charge,battery.active,disabled,battery.locked].join('|');
+    if(key===uvKey)return;uvKey=key;
+    uv.setAttribute('aria-pressed',String(battery.active));uv.disabled=disabled;
+    uv.textContent=battery.active?'UV '+charge+'% · ON':battery.locked?'RECARGA '+charge+'%':'LUZ UV '+charge+'%';
+    uv.style.setProperty?.('--uv-charge',charge+'%');
   }
   function processRouteEvents(events){
     for(const e of events){
       if(state.gameOver)break;
       if(e.type==='departed'){
-        state.stopIndex=e.target;
+        state.stopIndex=e.target;offUV();
         logMsg('En camino a la parada '+String(e.target).padStart(2,'0')+'.');
       }else if(e.type==='arrived'){
-        state.stopIndex=e.stop;onArrival();
-        logMsg('Puertas abriendo automáticamente. Observa a quienes se acercan.');
+        state.stopIndex=e.stop;const missing=onArrival();
+        logMsg(missing?'Faltan '+missing+' personas a bordo. Algo viaja contigo.':'Puertas abriendo automáticamente. Observa a quienes se acercan.',missing>0);
       }else if(e.type==='skipped'){
-        state.stopIndex=e.stop;logMsg('Estación infestada. Pasando de largo.',true);
+        state.stopIndex=e.stop;const missing=state.doorOnly?onArrival():0;logMsg(missing?'Estación infestada. '+missing+' personas desaparecieron a bordo.':'Estación infestada. Pasando de largo.',true);
+      }else if(e.type==='stationReport'){
+        syncMission();
       }else if(e.type==='pullingAway'){
         logMsg('Partiendo de la estación.');playTone(64,'triangle',.45,.045,98);
       }else if(e.type==='accepted'){
         completeBoard(e.candidate);
       }else if(e.type==='sealed'){
-        logMsg(state.doorOnly?'Puerta sellada.':'Puertas cerradas. Puedes continuar a la siguiente parada.');
+        if(state.doorOnly)doorRig.impulse(.36);logMsg(state.doorOnly?'Puerta sellada.':'Puertas cerradas. Puedes continuar a la siguiente parada.');
       }else if(e.type==='doorImpact'){
-        playTone(78,'sine',.11,e.escape?.055:.025,48);playNoise(.10,e.escape?.035:.012);
+        if(state.doorOnly)doorRig.impulse(.97);playTone(78,'sine',.11,e.escape?.055:.025,48);playNoise(.10,e.escape?.035:.012);
       }else if(e.type==='finished'){
         state.stopIndex=route.maxStops;endGame(true);
       }
@@ -770,6 +819,12 @@
 
   function toggleThermal() {
     if (!state.started || state.gameOver) return;
+    if(state.doorOnly){
+      if(!route.atStation&&route.phase!=='departing')return;
+      if(!state.uvBattery.toggle()){logMsg('UV recargando. Espera un momento.');return;}
+      state.thermalOn=state.uvBattery.active;
+      playTone(state.thermalOn?620:380,'sine',.09,.04);syncUV();return;
+    }
     if (!state.doorOnly&&state.battery <= 1 && !state.thermalOn) {
       logMsg('¡Batería térmica agotada! Necesitas electricistas.', true);
       return;
@@ -814,9 +869,7 @@
   function syncViewControls() {
     document.body.classList.toggle('cctv-view',state.cctvFullscreen);
     document.body.classList.toggle('door-only',state.doorOnly&&!state.labMode);
-    const uv=document.getElementById('routeUV');
-    uv.setAttribute('aria-pressed',String(state.thermalOn));uv.textContent=state.thermalOn?'UV · ENCENDIDA':'LUZ UV';
-    uv.disabled=!state.started||state.gameOver;
+    syncUV();
     document.getElementById('viewToggle').setAttribute('aria-pressed',String(state.cctvFullscreen&&state.activeView==='wagon'));
     document.getElementById('viewDoor').setAttribute('aria-pressed',String(state.cctvFullscreen&&state.activeView==='door'));
     document.getElementById('viewToggle').textContent=state.cctvFullscreen&&state.activeView==='wagon'?'V · Cabina':'V · Vagones';
@@ -940,7 +993,7 @@
     stationGroup.position.z=0;
     state.camIndex=0;
     if(state.doorOnly){
-      state.activeView='door';state.cctvFullscreen=true;route.next();
+      state.activeView='door';state.cctvFullscreen=true;route.next();syncMission();
       logMsg('En camino a la primera estación.');
     }else{
       refreshCCTV();logMsg('Pulsa Siguiente parada. El tren se encargará del viaje.');
@@ -999,6 +1052,7 @@
   document.getElementById('interiorLabBtn').addEventListener('click',startInteriorLab);
   const labRequest=new URLSearchParams(location.search).get('lab');
   const wantedLab=labRequest==='interior'||labRequest==='humanos';
+  document.getElementById('missionBrief').textContent='MISIÓN: RESCATAR '+route.rescueTarget+' PERSONAS';
   document.getElementById('interiorLabBtn').hidden=!classicMode&&!wantedLab;
   if(window.P50Characters){
     const status=document.getElementById('assetStatus');
@@ -1030,6 +1084,12 @@
     const hiddenMonsters=state.wagons.reduce((n,w)=>n+w.passengers.filter(p=>p.isMimic).length,0);
     const rescued=state.wagons.reduce((n,w)=>n+w.passengers.filter(p=>!p.isMimic).length,0);
     let extraNote = '';
+    if(state.doorOnly){
+      const clean=hiddenMonsters===0,complete=rescued===route.rescueTarget;
+      ov.querySelector('h1').textContent=complete&&clean?'¡MISIÓN CUMPLIDA!':'RUTA COMPLETADA';
+      ov.querySelector('h1').style.color=complete&&clean?'#80ed99':'#ef946f';
+      document.getElementById('missionBrief').textContent='META: '+route.rescueTarget+' · A SALVO: '+rescued;
+    }
     if (victory && hiddenMonsters > 0) {
       extraNote = `<br><br><span class="danger">FINAL INFECTADO: Llegaste con ${hiddenMonsters} infiltrado(s) a bordo...</span>`;
     } else if (victory) {
@@ -1038,9 +1098,10 @@
 
     ov.querySelector('p').innerHTML = `
       Llegaste a la parada <b>${state.stopIndex} / ${state.maxStops}</b>.<br>
-      Sobrevivientes salvados: <b class="good">${rescued}</b> personas.<br>
+      Sobrevivientes a salvo: <b class="good">${rescued}${state.doorOnly?' / '+route.rescueTarget:''}</b> personas.<br>
       Personas que quedaron fuera: ${route.left}<br>
-      Personas perdidas: ${state.lostPassengers}<br>
+      Personas desaparecidas a bordo: ${state.lostPassengers}<br>
+      Infiltrados a bordo: ${hiddenMonsters}<br>
       Estaciones omitidas: ${route.skipped}<br>
       Vagones intactos: <b>${state.wagons.length}</b>
       ${extraNote}
@@ -1120,7 +1181,12 @@
       stationLight1.intensity=.85;stationLight2.intensity=.62;
   
       // Batería térmica
-      if (state.doorOnly) state.battery=100;
+      if (state.doorOnly){
+        const depleted=state.uvBattery.tick(dt);
+        state.battery=state.uvBattery.charge;state.thermalOn=state.uvBattery.active;
+        if(depleted){logMsg('UV agotada · recargando.');playTone(240,'sine',.10,.025);}
+        syncUV();syncMission();
+      }
       else if (state.thermalOn) {
         state.battery = Math.max(0, state.battery - 16 * dt);
         if (state.battery <= 0) { state.thermalOn = false; refreshCCTV(); syncViewControls(); }
@@ -1219,7 +1285,7 @@
         actors:doorRig.getActorPositions(), flicker:doorRig.getFlicker(), doorLightLevels:doorRig.getLightLevels(),
         waitingCandidate:doorRig.getCandidate()?.position.toArray()||null,
         doorView:state.activeView==='door', monitoringDoor:doorRig.getDoorFraction(),
-        accepted:route.accepted,left:route.left,knocks:route.knocks,skipped:route.skipped,kind:route.kind,uv:doorRig.getUV(),travel:doorRig.getTravel(),doorOnly:state.doorOnly,models:window.P50Characters?.stats(),
+        accepted:route.accepted,left:route.left,knocks:route.knocks,skipped:route.skipped,kind:route.kind,uv:{...doorRig.getUV(),charge:state.uvBattery.charge,locked:state.uvBattery.locked},mission:{goal:route.rescueTarget,rescued:route.rescued,abandoned:route.left,lost:state.lostPassengers,lastReport:route.lastReport,reports:route.reports.length},shake:doorRig.getShake(),doorCamera:doorRig.camera.position.toArray(),travel:doorRig.getTravel(),doorOnly:state.doorOnly,models:window.P50Characters?.stats(),
         wagon:state.camIndex==='ext'?'ext':state.wagons[state.camIndex]?.id,
         angle:state.cctvAngle, expanded:state.cctvFullscreen, doors:state.doorsOpen,
         doorFraction:state.doorAnim, doorLeaves:interior.doorLeaves.map(d=>({side:d.side,offset:d.mesh.position.z-d.closedZ})),
