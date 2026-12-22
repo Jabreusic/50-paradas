@@ -361,7 +361,7 @@
 <script src="train-interior.js?v=06"></script>
 <script src="station-inspection.js?v=012"></script>
 <script src="radio-story.js?v=012"></script>
-<script src="radio-voices.js?v=01" defer></script>
+<script src="radio-voices.js?v=02" defer></script>
 <script>
 (() => {
   // =========================================================
@@ -1079,18 +1079,26 @@
   document.getElementById('viewExitLab').addEventListener('click',()=>{ const url=new URL(location.href);url.searchParams.delete('lab');location.assign(url.href); });
   const sectors=['Terminal Sur','Los talleres','Río subterráneo','Distrito viejo','Acceso al refugio'];
   let lastRadio=null,lastBuffs='',lastProgress='';
-  let radioAudio=null;
+  let radioAudio=null,radioQueue=[];
   function radioHash(text){let h=5381;for(let i=0;i<text.length;i++)h=((h*33)^text.charCodeAt(i))>>>0;return h.toString(16).padStart(8,'0');}
   function playRadioVoice(text){
-    try{
-      const src=window.RadioVoices?.[radioHash(text)];
-      if(radioAudio){radioAudio.pause();radioAudio=null;}
-      if(!src)return;
-      radioAudio=new Audio(src);radioAudio.volume=.92;
-      radioAudio.play().catch(()=>{});
-    }catch(_){}
+    // Capas separadas: diálogo del personaje y narración suenan en secuencia.
+    stopRadioVoice();
+    const clips=window.RadioVoices?.[radioHash(text)];
+    if(!clips)return;
+    radioQueue=Array.isArray(clips)?[...clips]:[clips];
+    nextRadioClip();
   }
-  function stopRadioVoice(){try{radioAudio?.pause();}catch(_){}radioAudio=null;}
+  function nextRadioClip(){
+    const src=radioQueue.shift();
+    if(!src){radioAudio=null;return;}
+    try{
+      radioAudio=new Audio(src);radioAudio.volume=.92;
+      radioAudio.onended=()=>setTimeout(nextRadioClip,260);
+      radioAudio.play().catch(()=>{});
+    }catch(_){radioAudio=null;}
+  }
+  function stopRadioVoice(){radioQueue=[];try{radioAudio?.pause();}catch(_){}radioAudio=null;}
   const two=n=>String(n).padStart(2,'0');
   function journal(story){
     return story.history.slice().reverse().map(h=>'<div><b>'+two(h.stop)+' · '+h.title+
