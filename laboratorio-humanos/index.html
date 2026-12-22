@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Parada 50 · Estudio de pasajeros</title>
+<link rel="stylesheet" href="estudio.css">
+</head>
+<body>
+<header><b class="logo">50</b><strong>PARADA 50</strong><em></em><span>Laboratorio de pasajeros</span><div class="spacer"></div><button id="light">◐ &nbsp; Luz de estudio</button><select id="quality" aria-label="Calidad gráfica"><option value="auto">Auto</option><option value="low">Móvil</option><option value="high">Alta</option></select></header>
+<main>
+<section id="stage">
+<div class="top"><small id="file">EXPEDIENTE &nbsp; 01 / 06</small><h1 id="name">Inés</h1><span id="sub"></span></div>
+<div id="zoom"><button data-view="full" class="on">Cuerpo</button><button data-view="face">Rostro</button><button data-view="feet">Pies</button><button data-view="far">12 m</button><button data-view="door" title="Perspectiva del monitor">Puerta</button></div>
+<div id="labels"><span>A &nbsp; HUMANO</span><span>B &nbsp; ANÓMALO</span></div>
+<div id="status" role="status">Cargando malla…</div>
+<div id="measure"></div>
+</section>
+<aside>
+<div class="heading">Pasajeros <small>06</small></div>
+<div id="persons"></div>
+<div class="heading">Comparación</div>
+<div class="switch" id="variants"><button data-mode="0">Humano</button><button data-mode="2" class="on">A / B</button><button data-mode="1">Anómalo</button></div>
+<div id="strength"><label for="intensity" id="aname">Anomalía</label><output id="amt">70 %</output></div>
+<input id="intensity" type="range" min="0" max="100" value="70" aria-label="Intensidad anómala">
+<div class="heading">Movimiento</div>
+<div id="motions"></div>
+<div class="line"><label for="face">Expresión</label><select id="face"><option value="auto">Natural</option><option value="neutral">Neutra</option><option value="alert">Alerta</option><option value="stress">Tensión</option><option value="smile">Sonrisa</option></select></div>
+<div id="guide">Arrastra para girar. Usa dos dedos para desplazar o acercar la cámara. Pulsa una vista para volver a encuadrar.</div>
+</aside>
+<div id="transport"><button id="play" aria-label="Pausar">Ⅱ</button><button id="step" aria-label="Avanzar un fotograma" title="+1/60 s">▸│</button><span id="time">0.00 s</span><input id="seek" aria-label="Tiempo del ciclo" type="range" min="0" max="1000" value="0"><select id="speed" aria-label="Velocidad"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option></select></div>
+</main>
+<footer id="stats" title="FPS observados, triángulos del personaje, llamadas de dibujo de la escena, texturas y memoria estimada de mallas y texturas del personaje"></footer>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="vendor/SkeletonUtils.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="movimiento.js"></script>
+<script src="estudio.js"></script>
+<script src="pruebas.js"></script>
+</body></html>
