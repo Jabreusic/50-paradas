@@ -130,13 +130,18 @@
   // Infiltrators stay onboard, and can move between cars to find civilians.
   // A capped loss per infected carriage occurs every third station travelled.
   // Keep victim identity in the result so the census is changed exactly once.
+  function threatTier(infiltrators){
+    return infiltrators>=6?3:infiltrators>=3?2:infiltrators>=1?1:0;
+  }
   function advanceInfiltration(wagons,{allowCrossCar=true,protect=null}={}){
+    const total=wagons.reduce((n,w)=>n+w.passengers.filter(p=>p.isMimic).length,0);
+    const interval=threatTier(total)>=3?1:threatTier(total)===2?2:3;
     const victims=[];
     for(const wagon of wagons){
       const impostors=wagon.passengers.filter(p=>p.isMimic);
       wagon.hasMonster=impostors.length>0;
       for(const p of impostors)p.exposure=(p.exposure||0)+1;
-      if(!impostors.some(p=>p.exposure>=3&&p.exposure%3===0))continue;
+      if(!impostors.some(p=>p.exposure>=interval&&p.exposure%interval===0))continue;
       const car=wagon.passengers.some(p=>!p.isMimic)?wagon:
         (allowCrossCar?wagons.find(w=>w.passengers.some(p=>!p.isMimic)):null);
       if(!car)continue;
@@ -467,8 +472,8 @@
       }
       return this.events.splice(0);
     }
-    beginEnding(passengers){
-      this.ending={passengers:[...passengers],elapsed:0};
+    beginEnding(passengers,taken=false){
+      this.ending={passengers:[...passengers],elapsed:0,taken};
       this.doorFraction=1;this.actors=[];
     }
     tickEnding(dt){if(this.ending)this.ending.elapsed+=dt;}
@@ -481,7 +486,7 @@
         const u=Math.min(1,age/5.2);
         poses.push({data,x:(i%2?.34:-.34)*(1-u)+((i%3)-1)*1.15*u,
           z:1.35-u*8.4,walk:age<5.2?1:0,velocity:1.62,yaw:Math.PI,
-          anomaly:data.isMimic?.95:0,strike:data.isMimic?.28:0,
+          anomaly:data.isMimic?.95:0,strike:this.ending.taken?.62+.28*Math.sin(age*2.6):data.isMimic?.28:0,hand:'Right',
           status:'exiting',distance:Math.max(0,u*8.4-1.35)});
       });
       return poses;
@@ -1175,7 +1180,7 @@
       getDoorFraction:()=>doorFraction,setFlicker:value=>{flicker=!!value;},getFlicker:()=>flicker,
       getLightLevels:()=>fixtures.map(f=>f.light.intensity),impulse,getShake:()=>shakeValue,getUV:()=>({on:uvLevel===1,intensity:uvLamp.intensity}),getTravel:()=>({visible:portal.visible,offset:platformOffset,tunnelScroll,infested:infestationSign.visible})};
   }
-  const api={Route,UVBattery,advanceInfiltration,makeStationPlan,scenarioPassengers,createPassengers,makePursuer,revealStrength,appearanceProfile,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
+  const api={Route,UVBattery,advanceInfiltration,threatTier,makeStationPlan,scenarioPassengers,createPassengers,makePursuer,revealStrength,appearanceProfile,makePassenger,buildCamera,PASSENGER_STOP_Z,PASSENGER_ENTRY_Z,OPEN_TIME,CLOSE_TIME,PASSABLE_FRACTION};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.ParadaInspection=api;
 })(typeof window!=='undefined'?window:globalThis);

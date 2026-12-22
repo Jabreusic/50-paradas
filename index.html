@@ -325,9 +325,9 @@
       <div id="uiMonitorTip" style="font-size:11px; color:#80ed99;">CCTV [C]: VAGÓN 04</div>
     </div>
     <div class="panel" id="missionHud">
-      <div class="mission-main">A SALVO <span id="uiRescued" class="good">0 / 0</span></div>
-      <div class="mission-secondary">Fuera <span id="uiAbandoned">0</span></div>
-      <div class="mission-loss">Perdidos <span id="uiLost">0</span></div>
+      <div class="mission-main">MANIFIESTO <span id="uiRescued" class="good">? / 0</span></div>
+      <div class="mission-secondary">Fuera <span id="uiAbandoned">?</span></div>
+      <div class="mission-loss">Perdidos <span id="uiLost">?</span></div>
       <div id="missionTrack" aria-hidden="true"><div id="missionFill"></div></div>
     </div>
   </div>
@@ -760,7 +760,16 @@
       logMsg(route.pending?'Personas subiendo al tren. Vigila el andén.':'El paso está libre. Cierra para salir.');
     if(!state.doorOnly)refreshCCTV();
   }
+  let lastThreatTier=0;
+  function infiltratorCount(){return state.wagons.reduce((n,w)=>n+w.passengers.filter(p=>p.isMimic).length,0);}
   function onArrival(){
+    const tier=ParadaInspection.threatTier(infiltratorCount());
+    route.threatTier=tier;
+    if(state.doorOnly&&tier>lastThreatTier){
+      if(tier===2){logMsg('La radio repite tu última orden. Con tu voz.',true);doorRig.impulse(.3);}
+      if(tier===3){logMsg('Las luces parpadean. Ya no se esconden de ti.',true);doorRig.impulse(.55);sound.loss();}
+    }
+    lastThreatTier=Math.max(lastThreatTier,tier);
     const victims=ParadaInspection.advanceInfiltration(state.wagons,{
       allowCrossCar:state.doorOnly,protect:()=>route.story?.protect()
     });
@@ -828,13 +837,15 @@
     const show=!!report&&!route.chase&&(route.phase==='departing'||route.phase==='travel'||route.phase==='passing'||route.phase==='finished');
     const key=[alive,goal,route.left,state.lostPassengers,report?.stop,show].join('|');
     if(key===missionKey)return;missionKey=key;
-    document.getElementById('uiRescued').textContent=alive+' / '+goal;
-    document.getElementById('uiAbandoned').textContent=String(route.left);
-    document.getElementById('uiLost').textContent=String(state.lostPassengers);
-    document.getElementById('missionFill').style.width=(goal?Math.min(100,alive/goal*100):0)+'%';
+    // No running count: you learn what you saved only at the end.
+    document.getElementById('uiRescued').textContent='? / '+goal;
+    document.getElementById('uiAbandoned').textContent='?';
+    document.getElementById('uiLost').textContent='?';
+    document.getElementById('missionFill').style.width=Math.min(100,route.reports.length/state.maxStops*100)+'%';
     const box=document.getElementById('stationDebrief');box.hidden=!show;
-    if(report)box.textContent=report.skipped?'PARADA '+String(report.stop).padStart(2,'0')+' · Omitida (infestada)':
-      'PARADA '+String(report.stop).padStart(2,'0')+' · '+report.rescued+' rescatados · '+report.abandoned+' abandonados';
+    if(report)box.textContent='PARADA '+String(report.stop).padStart(2,'0')+' · '+(report.skipped?'Omitida. Mejor no mirar.':
+      report.abandoned>0?'La puerta cerró. Algo quedó fuera.':
+      report.rescued>0?'La puerta cerró. El tren sigue.':'Nadie subió. Nadie lo explica.');
   }
   let uvKey='';
   function syncUV(){
@@ -1387,14 +1398,20 @@
       }
       // The passengers leave one by one behind the ending text;
       // infiltrators reveal themselves as they step onto the platform.
-      route.beginEnding(state.wagons.flatMap(w=>w.passengers));
+      const taken=hiddenMonsters>=6;
+      if(taken){
+        endingTitle='El tren de ellos';
+        ui('ending').hidden=false;
+        ui('ending').innerHTML='<b>El tren de ellos</b>Ya no se esconden. Bajan en orden, uno por uno, y todos te saludan al pasar. El Quieto no vino a la última parada. No hacía falta.';
+      }
+      route.beginEnding(state.wagons.flatMap(w=>w.passengers),taken);
       const newsTitle=endingTitle||(hiddenMonsters?'El andén cerrado':rescued?'Salida norte':'El último conductor');
       setTimeout(()=>{try{
         const src=window.EndingNews?.[newsTitle];
         if(src){const a=new Audio(src);a.volume=.95;a.play().catch(()=>{});}
       }catch(_){}},900);
       const clean=hiddenMonsters===0,complete=rescued===route.rescueTarget;
-      ov.querySelector('h1').textContent=complete&&clean?'¡MISIÓN CUMPLIDA!':'RUTA COMPLETADA';
+      ov.querySelector('h1').textContent=taken?'EL TREN YA NO ES TUYO':complete&&clean?'¡MISIÓN CUMPLIDA!':'RUTA COMPLETADA';
       ov.querySelector('h1').style.color=complete&&clean?'#80ed99':'#ef946f';
       extraNote=hiddenMonsters?'<br><span class="danger">El refugio está comprometido.</span>':
         '<br><span class="good">Tren libre de infiltrados.</span>';

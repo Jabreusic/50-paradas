@@ -206,8 +206,9 @@ test('One close input seals the door and moves the train to the next station wit
  auto.frames(75);assert.equal(auto.snap().phase,'departing');assert.ok(auto.snap().speed>0);assert.equal(auto.snap().doors,false);
  assert.ok(auto.snap().shake>0);
  const m=auto.snap().mission;assert.ok(m.goal>0&&m.rescued>=3);assert.equal(m.lastReport.stop,1);assert.equal(m.lastReport.abandoned,0);
- assert.ok(auto.text('stationDebrief').includes(m.lastReport.rescued+' rescatados'));
- assert.ok(auto.text('uiRescued').includes('/ '+m.goal));assert.equal(auto.text('uiAbandoned'),'0');
+ assert.ok(auto.text('stationDebrief').includes('La puerta cerró')); // no running count during the route
+ assert.ok(!/\d+ rescatados/.test(auto.text('stationDebrief')));
+ assert.ok(auto.text('uiRescued').includes('/ '+m.goal));assert.equal(auto.text('uiAbandoned'),'?');
  auto.frames(150);assert.equal(auto.snap().phase,'travel');assert.equal(auto.snap().target,2);
  assert.equal(auto.snap().doorView,true);
 });
