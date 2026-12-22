@@ -306,7 +306,7 @@
 <script src="passenger-motion.js?v=06"></script>
 <script src="human-passengers.js?v=07"></script>
 <script src="train-interior.js?v=06"></script>
-<script src="station-inspection.js?v=091"></script>
+<script src="station-inspection.js?v=092"></script>
 <script>
 (() => {
   // =========================================================
@@ -787,6 +787,9 @@
           'Puertas abriendo automáticamente. Observa a quienes se acercan.',missing>0);
       }else if(e.type==='skipped'){
         state.stopIndex=e.stop;const missing=state.doorOnly?onArrival():0;logMsg(missing?'Estación infestada. '+missing+' personas desaparecieron a bordo.':'Estación infestada. Pasando de largo.',true);
+      }else if(e.type==='sprinterCue'){
+        logMsg('Pasos corriendo en el pasillo oscuro…',true);
+        playNoise(.5,.05);playTone(90,'triangle',.4,.03,60);
       }else if(e.type==='stationReport'){
         syncMission();
       }else if(e.type==='pullingAway'){

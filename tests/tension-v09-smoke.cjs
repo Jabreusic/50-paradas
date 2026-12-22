@@ -19,10 +19,10 @@ console.log('PASS v0.9 plan: safe/trust/mixed/false/rush/empty/late-civilian/lat
 assert.deepEqual(scenarioPassengers(7,'empty',rng(1)),[]);
 const lateCivilian=scenarioPassengers(7,'late-civilian',rng(2));
 assert.equal(lateCivilian.length,1);assert.equal(lateCivilian[0].isMimic,false);
-assert.equal(lateCivilian[0].running,true);assert.equal(lateCivilian[0].etaOverride,6.6);
+assert.equal(lateCivilian[0].running,true);assert.equal(lateCivilian[0].etaOverride,5.0);
 const lateMonster=scenarioPassengers(7,'late-monster',rng(3));
 assert.equal(lateMonster.length,1);assert.equal(lateMonster[0].isMimic,true);
-assert.equal(lateMonster[0].running,true);assert.equal(lateMonster[0].etaOverride,6.0);
+assert.equal(lateMonster[0].running,true);assert.equal(lateMonster[0].etaOverride,4.7);
 const trust=scenarioPassengers(7,'trust',rng(4));
 assert.ok(trust.length>=4);
 assert.ok(trust.slice(0,-1).every(p=>!p.isMimic),'trust: only civilians in sight');
@@ -65,6 +65,22 @@ console.log('PASS trust trap punishes relaxing and rewards closing on time');
   assert.equal(route.lastReport.rescued,0);assert.equal(route.lastReport.abandoned,0);
 }
 console.log('PASS empty station boards nobody and departs cleanly');
+
+// Late runners announce themselves with footsteps before sprinting, so they
+// never read as activated by the door closing.
+{
+  const route=new Route({automatic:true,plan:['late-civilian'],maxStops:1,random:rng(11)});
+  route.next();route.tick(route.duration);
+  const actor=route.actors[0];
+  assert.ok(actor.cueAt<actor.approachFrom&&actor.approachFrom<actor.eta);
+  assert.ok(actor.cueAt<=2.3,'cue comes early, while the door is still open');
+  const events=route.tick(actor.cueAt+.05);
+  assert.ok(events.some(e=>e.type==='sprinterCue'),'footsteps cue fires');
+  assert.ok(!route.visualActors().some(a=>a.data.id===actor.data.id),'still hidden at cue');
+  route.tick(actor.eta-actor.cueAt);
+  assert.ok(route.visualActors().some(a=>a.data.id===actor.data.id),'runner visible by arrival');
+}
+console.log('PASS late runners are telegraphed by footsteps before they sprint');
 
 // Speed: cruise is faster and the leg is shorter than v0.8.
 {
@@ -113,4 +129,4 @@ console.log('PASS UV battery is scarcer and purge spend works');
   assert.equal(accepted.length,0,'closing after the purge keeps it out');
 }
 console.log('PASS UV purge expels the infiltrator and closing the door keeps it out');
-console.log('8 tension v0.9 checks passed');
+console.log('9 tension v0.9 checks passed');

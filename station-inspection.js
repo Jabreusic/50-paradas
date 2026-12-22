@@ -68,7 +68,7 @@
       // The platform reads empty: one runner comes out of the dark passage.
       const mimic=kind==='late-monster';
       return [{...crowd[0],isMimic:mimic,isPursuer:false,running:true,protest:false,
-        etaOverride:mimic?6.0:6.6,startZOverride:-11,sprintSeconds:1.6,hiddenUntilSprint:true,
+        etaOverride:mimic?4.7:5.0,startZOverride:-11,sprintSeconds:1.6,hiddenUntilSprint:true,cueBeforeSprint:1.2,
         gait:mimic?'longArms':'normal',reveal:mimic?'progressive':undefined,
         heat:mimic?.5:.8,uvSignal:mimic?.85:.12}];
     }
@@ -211,6 +211,8 @@
         startX:kind==='infested'?[-1.6,0,1.6][i%3]+(Math.floor(i/3)%2?.55:0):lanes[i%lanes.length],
         eta:etas[i],
         approachFrom:data.sprintSeconds!=null?etas[i]-data.sprintSeconds:null,
+        cueAt:data.cueBeforeSprint!=null&&data.sprintSeconds!=null?
+          etas[i]-data.sprintSeconds-data.cueBeforeSprint:null,cued:false,
         status:'approach',index:i,enteredAt:null
       }));
       // Rush groups start farther apart in time, leaving a physical closing window.
@@ -322,6 +324,13 @@
         }
         if(!this.atStation)break;
         this.stationElapsed+=step;this.elapsed+=step;
+        // Footsteps first: a late runner is announced by sound well before
+        // it bursts out, so it never reads as triggered by the door closing.
+        for(const actor of this.actors){
+          if(actor.cueAt!=null&&!actor.cued&&this.stationElapsed>=actor.cueAt){
+            actor.cued=true;this.events.push({type:'sprinterCue',candidate:actor.data});
+          }
+        }
         if(this.phase==='opening'){
           this.doorFraction=smooth(clamp(this.elapsed/OPEN_TIME,0,1));
           if(this.elapsed+1e-8>=OPEN_TIME){this.doorFraction=1;this.begin('open');}
